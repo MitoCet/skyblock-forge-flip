@@ -129,10 +129,35 @@ if (!petXpOld || Date.now() - petXpOld.fetchedAt > 24 * 3600 * 1000) {
       custom: c.custom_pet_leveling || {},
       types: c.pet_types || {},
       names: c.id_to_display_name || {},
+      itemTypes: petXpOld?.itemTypes || {},
     }));
   } catch (e) {
     console.error(`Pet XP not refreshed: ${e.message}`);
   }
+}
+// Pets missing from NEU's pet_types (new pets): their skill comes from the first lore line
+// of the NEU item file ("Mining Pet"; Gabagool-fed pets like the Wisps have no skill XP).
+// Looked up once per pet type, kept in itemTypes.
+if (fs.existsSync(petXpFile)) {
+  const px = JSON.parse(fs.readFileSync(petXpFile, 'utf8'));
+  px.itemTypes ||= {};
+  const todo = new Map();
+  for (const key of Object.keys(pets)) {
+    const [type, tier] = key.split(';');
+    if (!px.types[type] && !px.itemTypes[type] && !todo.has(type)) todo.set(type, tier);
+  }
+  let changed = false;
+  for (const [type, tier] of [...todo].slice(0, 30)) {
+    try {
+      const it = await getJson(`neu_item_${type}`, `https://raw.githubusercontent.com/NotEnoughUpdates/NotEnoughUpdates-REPO/master/items/${type}%3B${tier}.json`);
+      const line = String(it.lore?.[0] || '').replace(/§./g, '');
+      px.itemTypes[type] = /gabagool/i.test(line) ? 'GABAGOOL' : (/^(\w+) Pet/.exec(line)?.[1] || 'OTHER').toUpperCase();
+      changed = true;
+    } catch (e) {
+      console.error(`Pet skill of ${type} not found: ${e.message}`);
+    }
+  }
+  if (changed) fs.writeFileSync(petXpFile, JSON.stringify(px));
 }
 
 // NPC sell prices change rarely; refresh them once a day. A failed refresh keeps the old file.
