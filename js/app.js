@@ -34,7 +34,8 @@ const DEFAULTS = {
   forgeAll: null, // every forge job at the last sack pull, for the "done" notifications
   planAllow: null, // Forge planı: item ids the suggestion may use (null = PLAN_FIRST + Glacite Amalgamation)
   forgePlan: { count: null, pick: {}, savedAt: 0 }, // Forge planı: slot count (null = free slots), slot index -> item id ('' = empty); missing = suggestion
-  petSkill: 'all', petRarity: 'all', petSort: 'xp', petHideThin: false, petHideLoss: false, // Pet leveling tab
+  petSkill: 'all', petRarity: 'top', petPick: {}, // petRarity: 'top' | 'best' | tier; petPick: per-pet override
+   petSort: 'xp', petHideThin: false, petHideLoss: false, // Pet leveling tab
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
 let S = load();
@@ -3123,12 +3124,32 @@ async function renderPets() {
     for (const [k, label] of PET_SKILLS) sel.add(new Option(label, k));
     sel.value = S.petSkill;
   }
-  const all = petRows();
+  // One row per pet: the rarity picked on its row, else the one picked for all
+  // (highest priced rarity by default, or the most profitable per the sort, or a fixed one).
+  const byType = new Map();
+  for (const r of petRows()) {
+    if (!byType.has(r.type)) byType.set(r.type, []);
+    byType.get(r.type).push(r);
+  }
+  const all = [];
+  for (const [type, tiers] of byType) {
+    const priced = tiers.filter((r) => r.profit != null).sort((a, b) => b.tier - a.tier);
+    const pick = S.petPick[type] ?? S.petRarity;
+    const sortKey = S.petSort === 'profit' ? 'profit' : 'perXp';
+    const top = priced[0], best = [...priced].sort((a, b) => b[sortKey] - a[sortKey])[0];
+    let r;
+    if (pick === 'top') r = top;
+    else if (pick === 'best') r = best;
+    else r = tiers.find((x) => x.tier === Number(pick));
+    if (!r && pick !== 'top' && pick !== 'best') continue; // pet has no such rarity
+    r ??= tiers.sort((a, b) => b.tier - a.tier)[0];
+    all.push({ ...r, tiers, pick, topTier: top?.tier, bestTier: best?.tier });
+  }
   const shown = PET_SKILLS.filter(([k]) => S.petSkill === 'all' || S.petSkill === k);
   const key = S.petSort === 'profit' ? 'profit' : 'perXp';
   let html = '';
   for (const [skill, label] of shown) {
-    const group = all.filter((r) => r.skill === skill && (S.petRarity === 'all' || r.tier === Number(S.petRarity)));
+    const group = all.filter((r) => r.skill === skill);
     if (!group.length) continue;
     const priced = group.filter((r) => r.profit != null && !(S.petHideThin && r.thin) && !(S.petHideLoss && r.profit <= 0))
       .sort((a, b) => b[key] - a[key]);
@@ -3141,7 +3162,9 @@ async function renderPets() {
           const tip = `Lvl 1: ${r.low[1]} ilan, Lvl ${r.need.max}: ${r.high[1]} ilan`;
           const thin = r.thin ? ` <span class="tag thin" tabindex="0" title="${esc(tip)}" data-tip="${esc(tip)}">⚠ az ilan</span>` : '';
           const mult = r.need.mult > 1 ? ` <span class="muted small">(×${r.need.mult} XP)</span>` : '';
-          return `<tr><td>${i + 1}</td><td>${esc(r.name)}${thin}</td><td>${PET_RARITY[r.tier]}</td>
+          return `<tr><td>${i + 1}</td><td>${esc(r.name)}${thin}</td><td><select class="pet-pick" data-type="${esc(r.type)}" aria-label="Rarity">${
+            [['top', 'En yüksek', r.topTier], ['best', 'En kârlı', r.bestTier]].map(([v, l, t]) => `<option value="${v}"${r.pick === v ? ' selected' : ''}>${l}${t != null ? ` (${PET_RARITY[t]})` : ''}</option>`).join('')
+            + r.tiers.slice().sort((a, b) => a.tier - b.tier).map((x) => `<option value="${x.tier}"${r.pick === String(x.tier) ? ' selected' : ''}>${PET_RARITY[x.tier]}${x.profit == null ? ' (fiyat yok)' : ''}</option>`).join('')}</select></td>
             <td class="num">${coins(r.low[0])}</td><td class="num"><span class="muted small">Lvl ${r.need.max} ·</span> ${coins(r.high[0])}</td>
             <td class="num ${r.profit > 0 ? 'pos' : 'neg'}">${coins(r.profit)}</td><td class="num">${coins(r.need.xp)}${mult}</td>
             <td class="num ${r.perXp > 0 ? 'pos' : 'neg'}">${coins(r.perXp)}</td></tr>`;
@@ -3154,6 +3177,9 @@ async function renderPets() {
     }
   }
   box.innerHTML = html || '<div class="empty">Bu seçimde pet yok.</div>';
+  box.querySelectorAll('.pet-pick').forEach((el) => el.addEventListener('change', () => {
+    S.petPick[el.dataset.type] = el.value; save(); renderPets();
+  }));
 }
 
 // Opens a tab and writes it into the URL hash.
@@ -3222,6 +3248,7 @@ function wire() {
   syncBound();
   bound.forEach((el) => el.addEventListener('change', () => {
     S[el.dataset.setting] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.dataset.setting === 'petRarity') S.petPick = {}; // "for all" overrides each pet's own pick
     save(); syncBound(); refreshAll();
   }));
   $('#search').addEventListener('input', renderBest);
