@@ -170,6 +170,16 @@ const append = (id, market, point) => {
 };
 for (const [id, v] of Object.entries(bazaar)) append(id, 'bazaar', [ts, v.ask, v.bid]);
 for (const [id, v] of Object.entries(ah)) append(id, 'ah', [ts, v.lbin, v.n]);
+// Pet prices (Pet leveling tab): one point an hour is enough and keeps the data branch small.
+// File id PET:TYPE;tier:level -> history/PET-TYPE-tier-level.json.
+for (const [key, byLvl] of Object.entries(pets)) {
+  for (const [lvl, [lbin, n]] of Object.entries(byLvl)) {
+    const f = path.join(histDir, `${safeName(`PET:${key}:${lvl}`)}.json`);
+    const last = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).points.at(-1) : null;
+    if (last && ts - last[0] < 55 * 60) continue;
+    append(`PET:${key}:${lvl}`, 'ah', [ts, lbin, n]);
+  }
+}
 
 // ---------- "normal" prices, by mayor ----------
 // The site marks a price far from its normal as unusually low or high. Mayors and
