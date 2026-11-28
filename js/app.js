@@ -34,6 +34,8 @@ const DEFAULTS = {
   forgeAll: null, // every forge job at the last sack pull, for the "done" notifications
   planAllow: null, // Forge planı: item ids the suggestion may use (null = PLAN_FIRST + Glacite Amalgamation)
   forgePlan: { count: null, pick: {}, savedAt: 0 }, // Forge planı: slot count (null = free slots), slot index -> item id ('' = empty); missing = suggestion
+  petSkill: 'all', petRarity: 'top', petPick: {}, // petRarity: 'top' | 'best' | tier; petPick: per-pet override
+   petSort: 'xp', petHideThin: false, petHideLoss: false, // Pet leveling tab
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
 let S = load();
@@ -63,7 +65,7 @@ function effective() {
 // The open tab lives in the URL hash (#mine), so a refresh or a shared link opens the same tab.
 // Scroll position, search boxes, open rows and the open detail window are kept in sessionStorage:
 // they come back on refresh but a new visit starts clean.
-const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'settings'];
+const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'settings'];
 const SEARCHES = ['search', 'npcSearch', 'craftSearch', 'scSearch'];
 let V = { scroll: {}, search: {}, craftOpen: null, scOpen: null, detail: null };
 try { V = { ...V, ...JSON.parse(sessionStorage.getItem('forgeflip-view') || '{}') }; } catch { /* blocked */ }
@@ -3057,6 +3059,127 @@ function refreshAll() {
   if ($('#tab-sellcraft').classList.contains('active')) renderSellCraft();
   if ($('#tab-mine').classList.contains('active')) renderMine();
   if ($('#tab-plan').classList.contains('active')) renderPlanTab();
+  if ($('#tab-pets').classList.contains('active')) renderPets();
+}
+
+// ---------- Pet leveling ----------
+// pets.json (collector): { pets: { 'TYPE;tier': { 1: [lowestBin, listings], 100: [...], 200: [...] } } }.
+// petxp.json: NEU's pet XP table, rarity offsets, custom leveling (dragons to 200), skill per pet.
+const PET_RARITY = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
+const PET_RARITY_KEY = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC'];
+const PET_SKILLS = [['MINING', 'Mining'], ['COMBAT', 'Combat'], ['FARMING', 'Farming'], ['FISHING', 'Fishing'],
+  ['FORAGING', 'Foraging'], ['ENCHANTING', 'Enchanting'], ['ALCHEMY', 'Alchemy'], ['TAMING', 'Taming'],
+  ['ALL', 'Her skill'], ['OTHER', 'Diğer']];
+const PET_THIN = 3; // fewer listings than this on either side is marked "az ilan"
+let petData = null, petPromise = null;
+function loadPets() {
+  petPromise ??= Promise.all([getJson(DATA_URL + 'pets.json'), getJson(DATA_URL + 'petxp.json')])
+    .then(([p, x]) => { petData = { prices: p.pets || {}, ts: p.ts, xp: x }; });
+  petPromise.catch(() => { petPromise = null; });
+  return petPromise;
+}
+const petName = (type) => petData.xp.names?.[type]
+  || type.toLowerCase().split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+// Pet XP from level 1 to the max level, for this rarity. xp_multiplier (Reindeer) gains XP faster.
+function petXpNeed(type, tier) {
+  const x = petData.xp, c = x.custom?.[type] || {};
+  let levels = x.levels;
+  if (c.pet_levels) levels = c.type === 1 ? levels.concat(c.pet_levels) : c.pet_levels;
+  const max = c.max_level || 100;
+  const off = c.rarity_offset?.[PET_RARITY_KEY[tier]] ?? x.offset?.[PET_RARITY_KEY[tier]] ?? 0;
+  const slice = levels.slice(off, off + max - 1);
+  if (slice.length < max - 1) return null;
+  return { max, xp: slice.reduce((a, b) => a + b, 0) / (c.xp_multiplier || 1), mult: c.xp_multiplier || 1 };
+}
+function petRows() {
+  const rows = [];
+  for (const [key, byLvl] of Object.entries(petData.prices)) {
+    const [type, t] = key.split(';');
+    const tier = Number(t);
+    if (!(tier >= 0)) continue;
+    const need = petXpNeed(type, tier);
+    if (!need) continue;
+    const low = byLvl[1], high = byLvl[need.max];
+    const skill = petData.xp.types?.[type] || 'OTHER';
+    const r = { type, tier, skill: PET_SKILLS.some(([k]) => k === skill) ? skill : 'OTHER', name: petName(type), need, low, high };
+    if (low && high) {
+      r.profit = high[0] - ahFee(high[0]) - low[0];
+      r.perXp = r.profit / need.xp * 1e6;
+      r.thin = low[1] < PET_THIN || high[1] < PET_THIN;
+    }
+    rows.push(r);
+  }
+  return rows;
+}
+async function renderPets() {
+  const box = $('#petList');
+  if (!petData) {
+    try { await loadPets(); } catch {
+      box.innerHTML = '<div class="empty">Pet fiyatları henüz yok. Fiyat toplayıcı bir sonraki çalışmada (15 dk içinde) kaydedecek.</div>';
+      return;
+    }
+  }
+  const sel = $('#petSkill');
+  if (sel.options.length === 1) {
+    for (const [k, label] of PET_SKILLS) sel.add(new Option(label, k));
+    sel.value = S.petSkill;
+  }
+  // One row per pet: the rarity picked on its row, else the one picked for all
+  // (highest priced rarity by default, or the most profitable per the sort, or a fixed one).
+  const byType = new Map();
+  for (const r of petRows()) {
+    if (!byType.has(r.type)) byType.set(r.type, []);
+    byType.get(r.type).push(r);
+  }
+  const all = [];
+  for (const [type, tiers] of byType) {
+    const priced = tiers.filter((r) => r.profit != null).sort((a, b) => b.tier - a.tier);
+    const pick = S.petPick[type] ?? S.petRarity;
+    const sortKey = S.petSort === 'profit' ? 'profit' : 'perXp';
+    const top = priced[0], best = [...priced].sort((a, b) => b[sortKey] - a[sortKey])[0];
+    let r;
+    if (pick === 'top') r = top;
+    else if (pick === 'best') r = best;
+    else r = tiers.find((x) => x.tier === Number(pick));
+    if (!r && pick !== 'top' && pick !== 'best') continue; // pet has no such rarity
+    r ??= tiers.sort((a, b) => b.tier - a.tier)[0];
+    all.push({ ...r, tiers, pick, topTier: top?.tier, bestTier: best?.tier });
+  }
+  const shown = PET_SKILLS.filter(([k]) => S.petSkill === 'all' || S.petSkill === k);
+  const key = S.petSort === 'profit' ? 'profit' : 'perXp';
+  let html = '';
+  for (const [skill, label] of shown) {
+    const group = all.filter((r) => r.skill === skill);
+    if (!group.length) continue;
+    const priced = group.filter((r) => r.profit != null && !(S.petHideThin && r.thin) && !(S.petHideLoss && r.profit <= 0))
+      .sort((a, b) => b[key] - a[key]);
+    const missing = group.filter((r) => r.profit == null);
+    html += `<h3>${esc(label)}</h3>`;
+    if (priced.length) {
+      html += `<div class="table-wrap"><table><thead><tr><th>#</th><th>Pet</th><th>Rarity</th><th class="num">Lvl 1 fiyat</th>
+        <th class="num">Max fiyat</th><th class="num">Kâr</th><th class="num">Gerekli XP</th><th class="num">1M XP başına</th></tr></thead><tbody>`
+        + priced.map((r, i) => {
+          const tip = `Lvl 1: ${r.low[1]} ilan, Lvl ${r.need.max}: ${r.high[1]} ilan`;
+          const thin = r.thin ? ` <span class="tag thin" tabindex="0" title="${esc(tip)}" data-tip="${esc(tip)}">⚠ az ilan</span>` : '';
+          const mult = r.need.mult > 1 ? ` <span class="muted small">(×${r.need.mult} XP)</span>` : '';
+          return `<tr><td>${i + 1}</td><td>${esc(r.name)}${thin}</td><td><select class="pet-pick" data-type="${esc(r.type)}" aria-label="Rarity">${
+            [['top', 'En yüksek', r.topTier], ['best', 'En kârlı', r.bestTier]].map(([v, l, t]) => `<option value="${v}"${r.pick === v ? ' selected' : ''}>${l}${t != null ? ` (${PET_RARITY[t]})` : ''}</option>`).join('')
+            + r.tiers.slice().sort((a, b) => a.tier - b.tier).map((x) => `<option value="${x.tier}"${r.pick === String(x.tier) ? ' selected' : ''}>${PET_RARITY[x.tier]}${x.profit == null ? ' (fiyat yok)' : ''}</option>`).join('')}</select></td>
+            <td class="num">${coins(r.low[0])}</td><td class="num"><span class="muted small">Lvl ${r.need.max} ·</span> ${coins(r.high[0])}</td>
+            <td class="num ${r.profit > 0 ? 'pos' : 'neg'}">${coins(r.profit)}</td><td class="num">${coins(r.need.xp)}${mult}</td>
+            <td class="num ${r.perXp > 0 ? 'pos' : 'neg'}">${coins(r.perXp)}</td></tr>`;
+        }).join('') + '</tbody></table></div>';
+    } else html += '<p class="muted small">Gösterilecek pet yok.</p>';
+    if (missing.length) {
+      html += `<p class="muted small">AH'ta Lvl 1 ya da max ilanı olmadığı için hesaplanamadı: ${missing
+        .sort((a, b) => a.name.localeCompare(b.name) || a.tier - b.tier)
+        .map((r) => `${esc(r.name)} (${PET_RARITY[r.tier]}${r.low ? '' : ', Lvl 1 yok'}${r.high ? '' : `, Lvl ${r.need.max} yok`})`).join(', ')}.</p>`;
+    }
+  }
+  box.innerHTML = html || '<div class="empty">Bu seçimde pet yok.</div>';
+  box.querySelectorAll('.pet-pick').forEach((el) => el.addEventListener('change', () => {
+    S.petPick[el.dataset.type] = el.value; save(); renderPets();
+  }));
 }
 
 // Opens a tab and writes it into the URL hash.
@@ -3072,6 +3195,7 @@ function showTab(name, { render = true } = {}) {
     if (name === 'sellcraft') renderSellCraft();
     if (name === 'mine') renderMine();
     if (name === 'plan') renderPlanTab();
+    if (name === 'pets') renderPets();
   }
 }
 
@@ -3124,6 +3248,7 @@ function wire() {
   syncBound();
   bound.forEach((el) => el.addEventListener('change', () => {
     S[el.dataset.setting] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.dataset.setting === 'petRarity') S.petPick = {}; // "for all" overrides each pet's own pick
     save(); syncBound(); refreshAll();
   }));
   $('#search').addEventListener('input', renderBest);

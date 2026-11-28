@@ -58,12 +58,13 @@ export function itemIdFromBytes(b64) {
   const item = root?.i?.[0];
   const ea = item?.tag?.ExtraAttributes;
   if (!ea?.id) return null;
-  let id = ea.id;
+  let id = ea.id, pet = null;
   if (id === 'PET' && ea.petInfo) {
     try {
       const p = JSON.parse(ea.petInfo);
       id = `${p.type};${TIERS.indexOf(p.tier)}`;
+      pet = { heldItem: p.heldItem || null, candyUsed: p.candyUsed || 0 };
     } catch { return null; }
   }
-  return { id, count: item.Count || 1 };
+  return { id, count: item.Count || 1, pet };
 }

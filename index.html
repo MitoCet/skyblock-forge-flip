@@ -6,7 +6,7 @@
   <title>Skyblock Forge Flip</title>
   <link rel="stylesheet" href="css/style.css?v=20261116a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261128a" defer></script>
+  <script src="js/app.js?v=20261128c" defer></script>
 </head>
 <body>
   <header class="top">
@@ -25,6 +25,7 @@
     <button class="tab" data-tab="sellcraft">Craftla mı sat mı</button>
     <button class="tab" data-tab="mine">Mining kârları</button>
     <button class="tab" data-tab="plan">Forge planı</button>
+    <button class="tab" data-tab="pets">Pet leveling</button>
     <button class="tab" data-tab="settings">Profil ve ayarlar</button>
   </nav>
 
@@ -416,6 +417,36 @@
         </label>
       </div>
       <div id="minePlan" class="card calc"><div class="empty">Yükleniyor…</div></div>
+    </section>
+
+    <section id="tab-pets" class="panel">
+      <p class="muted small">Her pet için Lvl 1 ile max seviyenin (çoğunda 100, Golden/Jade/Rose Dragon'da 200) AH lowest BIN farkı, aynı rarity'de. Her pet tek satır: rarity'yi üstten hepsi için ya da satırda pet pet seçebilirsin (varsayılan en yüksek rarity, fiyatı olan). Kâr = max fiyat − AH ilan/claim ücreti − Lvl 1 fiyatı. Gerekli XP, petin kendi skilinde Lvl 1'den max'a kazanması gereken pet XP'si (NEU tablosu). Tier Boost takılı ve candy yemiş petler fiyata katılmaz.</p>
+      <div class="controls">
+        <label>Skill
+          <select data-setting="petSkill" id="petSkill"><option value="all">Hepsi</option></select>
+        </label>
+        <label>Rarity (hepsi için)
+          <select data-setting="petRarity" id="petRarity">
+            <option value="top">En yüksek</option>
+            <option value="best">En kârlı</option>
+            <option value="0">Common</option>
+            <option value="1">Uncommon</option>
+            <option value="2">Rare</option>
+            <option value="3">Epic</option>
+            <option value="4">Legendary</option>
+            <option value="5">Mythic</option>
+          </select>
+        </label>
+        <label>Sırala
+          <select data-setting="petSort">
+            <option value="xp">1M XP başına kâr</option>
+            <option value="profit">Toplam kâr</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" data-setting="petHideThin"> Az ilanlıları gizle</label>
+        <label class="check"><input type="checkbox" data-setting="petHideLoss"> Zarardakileri gizle</label>
+      </div>
+      <div id="petList"><div class="empty">Yükleniyor…</div></div>
     </section>
 
     <section id="tab-settings" class="panel">
