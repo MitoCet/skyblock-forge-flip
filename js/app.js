@@ -384,7 +384,7 @@ async function profitSeries(r) {
 
 const charts = {};
 const GAP_MS = 45 * 60 * 1000;
-function drawChart(key, canvas, datasets, rangeDays) {
+function drawChart(key, canvas, datasets, rangeDays, gapMs = GAP_MS) {
   charts[key]?.destroy();
   const since = Date.now() / 1000 - rangeDays * 86400;
   const ds = datasets.map((d, i) => ({
@@ -394,7 +394,7 @@ function drawChart(key, canvas, datasets, rangeDays) {
     backgroundColor: SERIES[i % SERIES.length],
     borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15,
     // Snapshots are 15 minutes apart; a longer stretch means missing data, drawn dashed.
-    segment: { borderDash: (c) => (c.p1.parsed.x - c.p0.parsed.x > GAP_MS ? [4, 4] : undefined) },
+    segment: { borderDash: (c) => (c.p1.parsed.x - c.p0.parsed.x > gapMs ? [4, 4] : undefined) },
   }));
   const xs = ds.flatMap((d) => d.data.map((p) => p.x));
   const fmtTime = (ms) => new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -641,10 +641,15 @@ function auctionItem(b64) {
   const ea = item?.tag?.ExtraAttributes;
   if (!ea?.id) return null;
   let id = ea.id;
+  let pet = null;
   if (id === 'PET' && ea.petInfo) {
-    try { const p = JSON.parse(ea.petInfo); id = `${p.type};${PET_TIERS.indexOf(p.tier)}`; } catch { return null; }
+    try {
+      const p = JSON.parse(ea.petInfo);
+      id = `${p.type};${PET_TIERS.indexOf(p.tier)}`;
+      pet = { heldItem: p.heldItem || null, candyUsed: p.candyUsed || 0 };
+    } catch { return null; }
   }
-  return { id, count: item.Count || 1 };
+  return { id, count: item.Count || 1, pet };
 }
 
 async function fetchLive(withAh, status) {
@@ -684,7 +689,7 @@ async function fetchLive(withAh, status) {
   let ah = market.ah;
   if (withAh) {
     if (!window.pako) await loadScript('https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js');
-    ah = {}; forgeAh = {};
+    ah = {}; forgeAh = {}; livePets = {};
     const first = await getJson(`${HYPIXEL}/auctions?page=0`);
     const total = first.totalPages || 1;
     const pages = [first];
@@ -703,6 +708,14 @@ async function fetchLive(withAh, status) {
         let info;
         try { info = auctionItem(a.item_bytes); } catch { continue; }
         if (!info || bz[info.id]) continue;
+        // Pets at Lvl 1/100/200, same rules as the collector (scripts/collect.mjs).
+        const lvl = info.pet && Number(/^\[Lvl (\d+)\]/.exec(a.item_name || '')?.[1]);
+        if ((lvl === 1 || lvl === 100 || lvl === 200) && info.pet.heldItem !== 'PET_ITEM_TIER_BOOST' && !info.pet.candyUsed) {
+          const byLvl = livePets[info.id] || (livePets[info.id] = {});
+          const p = byLvl[lvl] || (byLvl[lvl] = [a.starting_bid, 0]);
+          p[0] = Math.min(p[0], a.starting_bid);
+          p[1]++;
+        }
         const unit = a.starting_bid / info.count;
         const cur = ah[info.id] || (ah[info.id] = [unit, 0]);
         cur[0] = Math.min(cur[0], unit);
@@ -719,6 +732,7 @@ async function fetchLive(withAh, status) {
   const ts = Math.floor((res.lastUpdated || Date.now()) / 1000);
   market = { ...market, ts, bz, ah, live: true, liveAh: withAh || market.liveAh };
   latest = { ...latest, ts, bazaar, ah: forgeAh };
+  if (withAh && petData) petData.prices = livePets;
   liveAt = new Date();
 }
 
@@ -734,7 +748,8 @@ function renderLiveStatus(text) {
 
 async function liveClick(ev) {
   if (liveBusy) return;
-  const withAh = S.liveAh && ev?.currentTarget?.dataset.ah !== 'off';
+  const mode = ev?.currentTarget?.dataset.ah;
+  const withAh = mode === 'on' || (S.liveAh && mode !== 'off'); // Pet leveling: pets are only on the AH
   liveBusy = true;
   document.querySelectorAll('.live-btn').forEach((b) => { b.disabled = true; });
   try {
@@ -783,6 +798,7 @@ async function autoRefresh() {
       norm = await getJson(DATA_URL + 'norm.json').catch(() => norm);
       histCache.clear();
       liveAt = null;
+      petData = null; petPromise = null; // pets.json is re-read with the new snapshot
       autoPending = true;
     }
     if (editing()) return; // re-drawn on the next check or when the field loses focus
@@ -3071,7 +3087,7 @@ const PET_SKILLS = [['MINING', 'Mining'], ['COMBAT', 'Combat'], ['FARMING', 'Far
   ['FORAGING', 'Foraging'], ['ENCHANTING', 'Enchanting'], ['ALCHEMY', 'Alchemy'], ['TAMING', 'Taming'],
   ['ALL', 'Her skill'], ['OTHER', 'Diğer']];
 const PET_THIN = 3; // fewer listings than this on either side is marked "az ilan"
-let petData = null, petPromise = null;
+let petData = null, petPromise = null, livePets = {};
 function loadPets() {
   petPromise ??= Promise.all([getJson(DATA_URL + 'pets.json'), getJson(DATA_URL + 'petxp.json')])
     .then(([p, x]) => { petData = { prices: p.pets || {}, ts: p.ts, xp: x }; });
@@ -3162,7 +3178,7 @@ async function renderPets() {
           const tip = `Lvl 1: ${r.low[1]} ilan, Lvl ${r.need.max}: ${r.high[1]} ilan`;
           const thin = r.thin ? ` <span class="tag thin" tabindex="0" title="${esc(tip)}" data-tip="${esc(tip)}">⚠ az ilan</span>` : '';
           const mult = r.need.mult > 1 ? ` <span class="muted small">(×${r.need.mult} XP)</span>` : '';
-          return `<tr><td>${i + 1}</td><td>${esc(r.name)}${thin}</td><td><select class="pet-pick" data-type="${esc(r.type)}" aria-label="Rarity">${
+          return `<tr class="clickable" data-pet="${esc(r.type)};${r.tier}"><td>${i + 1}</td><td>${esc(r.name)}${thin}</td><td><select class="pet-pick" data-type="${esc(r.type)}" aria-label="Rarity">${
             [['top', 'En yüksek', r.topTier], ['best', 'En kârlı', r.bestTier]].map(([v, l, t]) => `<option value="${v}"${r.pick === v ? ' selected' : ''}>${l}${t != null ? ` (${PET_RARITY[t]})` : ''}</option>`).join('')
             + r.tiers.slice().sort((a, b) => a.tier - b.tier).map((x) => `<option value="${x.tier}"${r.pick === String(x.tier) ? ' selected' : ''}>${PET_RARITY[x.tier]}${x.profit == null ? ' (fiyat yok)' : ''}</option>`).join('')}</select></td>
             <td class="num">${coins(r.low[0])}</td><td class="num"><span class="muted small">Lvl ${r.need.max} ·</span> ${coins(r.high[0])}</td>
@@ -3180,6 +3196,56 @@ async function renderPets() {
   box.querySelectorAll('.pet-pick').forEach((el) => el.addEventListener('change', () => {
     S.petPick[el.dataset.type] = el.value; save(); renderPets();
   }));
+  box.onclick = (ev) => {
+    if (ev.target.closest('select, .tag')) return;
+    const tr = ev.target.closest('tr[data-pet]');
+    if (tr) openPet(tr.dataset.pet);
+  };
+}
+
+// Price history of one pet (TYPE;tier): Lvl 1 and max-level lowest BIN, and the profit between them.
+let petOpen = null;
+function openPet(key) {
+  const [type, t] = key.split(';');
+  const r = petRows().find((x) => x.type === type && x.tier === Number(t));
+  if (!r) return;
+  petOpen = r;
+  $('#petTitle').textContent = `${r.name} (${PET_RARITY[r.tier]})`;
+  const stat = (k, v, cls = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
+  const cls = r.profit == null ? '' : r.profit > 0 ? 'pos' : 'neg';
+  $('#petSummary').innerHTML = [
+    stat('Lvl 1 fiyat', r.low ? `${coins(r.low[0])} <span class="muted small">(${r.low[1]} ilan)</span>` : 'ilan yok'),
+    stat(`Lvl ${r.need.max} fiyat`, r.high ? `${coins(r.high[0])} <span class="muted small">(${r.high[1]} ilan)</span>` : 'ilan yok'),
+    stat('Kâr (AH ücreti sonrası)', coins(r.profit), cls),
+    stat('Gerekli XP', coins(r.need.xp)),
+    stat('1M XP başına', coins(r.perXp), cls),
+  ].join('');
+  $('#petSeries').onchange = drawPet;
+  rangeButtons(document.querySelector('.range[data-target=pet]'), drawPet);
+  if (!$('#petDetail').open) $('#petDetail').showModal();
+  drawPet();
+}
+async function drawPet() {
+  const r = petOpen;
+  const key = `${r.type};${r.tier}`;
+  const [hLow, hHigh] = await Promise.all([priceHistory(`PET:${key}:1`), priceHistory(`PET:${key}:${r.need.max}`)]);
+  const low = priceSeries(hLow), high = priceSeries(hHigh);
+  let datasets;
+  if ($('#petSeries').value === 'profit') {
+    // Points an hour apart from the same collector run share a timestamp.
+    const lowAt = new Map(low);
+    datasets = [{ label: 'Kâr', points: high.filter(([ts]) => lowAt.has(ts)).map(([ts, p]) => [ts, p - ahFee(p) - lowAt.get(ts)]) }];
+  } else {
+    datasets = [{ label: `Lvl ${r.need.max} lowest BIN`, points: high }, { label: 'Lvl 1 lowest BIN', points: low }];
+  }
+  const n = drawChart('pet', $('#petChart'), datasets, S.range, 3 * 3600 * 1000); // hourly points
+  const since = Date.now() / 1000 - S.range * 86400;
+  $('#petNote').textContent = n === 0
+    ? 'Bu aralıkta henüz kayıtlı fiyat yok. Pet fiyatları saatte bir kaydediliyor, grafik zamanla dolacak.'
+    : datasets.map((d) => {
+      const st = stability(d.points.filter((p) => p[0] >= since));
+      return st ? `${d.label}: ortalama ${coins(st.mean)}, en düşük ${coins(st.min)}, en yüksek ${coins(st.max)}, dalgalanma %${st.cv?.toFixed(1)}.` : '';
+    }).filter(Boolean).join(' ') || 'İstatistik için daha fazla kayıt gerekiyor.';
 }
 
 // Opens a tab and writes it into the URL hash.
@@ -3327,6 +3393,8 @@ function wire() {
     if (tr) openDetail(tr.dataset.id);
   });
   $('#closeDetail').addEventListener('click', () => $('#detail').close());
+  document.querySelector('[data-pet-close]').addEventListener('click', () => $('#petDetail').close());
+  $('#petDetail').addEventListener('click', (ev) => { if (ev.target === $('#petDetail')) $('#petDetail').close(); });
   $('#detail').addEventListener('close', () => { V.detail = null; saveView(); });
   $('#detail').addEventListener('click', (ev) => { if (ev.target === $('#detail')) $('#detail').close(); });
   $('#detail').addEventListener('change', (ev) => {

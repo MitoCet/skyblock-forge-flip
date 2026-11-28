@@ -6,7 +6,7 @@
   <title>Skyblock Forge Flip</title>
   <link rel="stylesheet" href="css/style.css?v=20261116a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261128c" defer></script>
+  <script src="js/app.js?v=20261128d" defer></script>
 </head>
 <body>
   <header class="top">
@@ -420,7 +420,11 @@
     </section>
 
     <section id="tab-pets" class="panel">
-      <p class="muted small">Her pet için Lvl 1 ile max seviyenin (çoğunda 100, Golden/Jade/Rose Dragon'da 200) AH lowest BIN farkı, aynı rarity'de. Her pet tek satır: rarity'yi üstten hepsi için ya da satırda pet pet seçebilirsin (varsayılan en yüksek rarity, fiyatı olan). Kâr = max fiyat − AH ilan/claim ücreti − Lvl 1 fiyatı. Gerekli XP, petin kendi skilinde Lvl 1'den max'a kazanması gereken pet XP'si (NEU tablosu). Tier Boost takılı ve candy yemiş petler fiyata katılmaz.</p>
+      <div class="live">
+        <button class="primary live-btn" type="button" data-ah="on">Güncel fiyatları çek</button>
+        <span class="live-status muted small"></span>
+      </div>
+      <p class="muted small">Her pet için Lvl 1 ile max seviyenin (çoğunda 100, Golden/Jade/Rose Dragon'da 200) AH lowest BIN farkı, aynı rarity'de. Her pet tek satır: rarity'yi üstten hepsi için ya da satırda pet pet seçebilirsin (varsayılan en yüksek rarity, fiyatı olan). Kâr = max fiyat − AH ilan/claim ücreti − Lvl 1 fiyatı. Gerekli XP, petin kendi skilinde Lvl 1'den max'a kazanması gereken pet XP'si (NEU tablosu). Tier Boost takılı ve candy yemiş petler fiyata katılmaz. Bir pete tıklayınca fiyat geçmişi açılır (saatte bir kayıt).</p>
       <div class="controls">
         <label>Skill
           <select data-setting="petSkill" id="petSkill"><option value="all">Hepsi</option></select>
@@ -510,6 +514,26 @@
       <label>Grafik <select id="detailSeries"></select></label>
       <div class="chart-box"><canvas id="detailChart"></canvas></div>
       <p class="muted small" id="detailNote"></p>
+    </div>
+  </dialog>
+
+  <dialog id="petDetail">
+    <div class="dialog-head">
+      <h2 id="petTitle"></h2>
+      <button class="ghost" data-pet-close aria-label="Kapat">✕</button>
+    </div>
+    <div id="petSummary" class="stats"></div>
+    <div class="chart-card">
+      <div class="chart-head">
+        <h3>Fiyat geçmişi</h3>
+        <div class="range" data-target="pet"></div>
+      </div>
+      <label>Grafik <select id="petSeries">
+        <option value="price">Lvl 1 ve max fiyat</option>
+        <option value="profit">Kâr</option>
+      </select></label>
+      <div class="chart-box"><canvas id="petChart"></canvas></div>
+      <p class="muted small" id="petNote"></p>
     </div>
   </dialog>
 
