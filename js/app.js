@@ -3084,8 +3084,10 @@ function refreshAll() {
 const PET_RARITY = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
 const PET_RARITY_KEY = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC'];
 const PET_SKILLS = [['MINING', 'Mining'], ['COMBAT', 'Combat'], ['FARMING', 'Farming'], ['FISHING', 'Fishing'],
-  ['FORAGING', 'Foraging'], ['ENCHANTING', 'Enchanting'], ['ALCHEMY', 'Alchemy'], ['TAMING', 'Taming'],
-  ['ALL', 'Her skill'], ['OTHER', 'Diğer']];
+  ['FORAGING', 'Foraging'], ['ENCHANTING', 'Enchanting'], ['ALCHEMY', 'Alchemy'], ['TAMING', 'Taming'], ['HUNTING', 'Hunting'],
+  ['ALL', 'Her skill'], ['GABAGOOL', 'Gabagool ile beslenen'], ['OTHER', 'Diğer']];
+// Where the wiki (hypixelskyblock.minecraft.wiki/w/Pets) differs from NEU's pet_types.
+const PET_SKILL_FIX = { PRECURSOR_DRONE: 'ALL' };
 const PET_THIN = 3; // fewer listings than this on either side is marked "az ilan"
 let petData = null, petPromise = null, livePets = {};
 function loadPets() {
@@ -3116,11 +3118,12 @@ function petRows() {
     const need = petXpNeed(type, tier);
     if (!need) continue;
     const low = byLvl[1], high = byLvl[need.max];
-    const skill = petData.xp.types?.[type] || 'OTHER';
+    const skill = PET_SKILL_FIX[type] || petData.xp.types?.[type] || petData.xp.itemTypes?.[type] || 'OTHER';
     const r = { type, tier, skill: PET_SKILLS.some(([k]) => k === skill) ? skill : 'OTHER', name: petName(type), need, low, high };
+    if (skill === 'GABAGOOL') need.xp = null; // levelled by feeding Gabagool, not skill XP
     if (low && high) {
       r.profit = high[0] - ahFee(high[0]) - low[0];
-      r.perXp = r.profit / need.xp * 1e6;
+      r.perXp = need.xp ? r.profit / need.xp * 1e6 : null;
       r.thin = low[1] < PET_THIN || high[1] < PET_THIN;
     }
     rows.push(r);
@@ -3152,7 +3155,7 @@ async function renderPets() {
     const priced = tiers.filter((r) => r.profit != null).sort((a, b) => b.tier - a.tier);
     const pick = S.petPick[type] ?? S.petRarity;
     const sortKey = S.petSort === 'profit' ? 'profit' : 'perXp';
-    const top = priced[0], best = [...priced].sort((a, b) => b[sortKey] - a[sortKey])[0];
+    const top = priced[0], best = [...priced].sort((a, b) => (b[sortKey] ?? b.profit) - (a[sortKey] ?? a.profit))[0];
     let r;
     if (pick === 'top') r = top;
     else if (pick === 'best') r = best;
@@ -3168,7 +3171,7 @@ async function renderPets() {
     const group = all.filter((r) => r.skill === skill);
     if (!group.length) continue;
     const priced = group.filter((r) => r.profit != null && !(S.petHideThin && r.thin) && !(S.petHideLoss && r.profit <= 0))
-      .sort((a, b) => b[key] - a[key]);
+      .sort((a, b) => (b[key] ?? b.profit) - (a[key] ?? a.profit)); // Gabagool pets have no XP: by profit
     const missing = group.filter((r) => r.profit == null);
     html += `<h3>${esc(label)}</h3>`;
     if (priced.length) {
