@@ -72,8 +72,12 @@ for (const [id, p] of Object.entries(bz.products || {})) {
 
 // Auction House: lowest BIN per unit for items that are not on the Bazaar.
 // `ah` covers tracked forge items (with history); `ahAll` covers everything.
+// `pets` keeps each pet's (TYPE;tier) lowest BIN at level 1, 100 and 200, for the
+// Pet leveling tab. Tier-boosted and candied pets are left out (not a plain level-up).
 const ah = {};
 const ahAll = {};
+const pets = {};
+const PET_LEVELS = new Set([1, 100, 200]);
 const first = await getJson('auctions_0', `${API}/auctions?page=0`);
 const pages = [first];
 const pageNums = [...Array(first.totalPages || 1).keys()].slice(1);
@@ -87,6 +91,13 @@ for (const page of pages) {
     let info;
     try { info = itemIdFromBytes(a.item_bytes); } catch { continue; }
     if (!info || bz.products?.[info.id]) continue;
+    const lvl = info.pet && Number(/^\[Lvl (\d+)\]/.exec(a.item_name || '')?.[1]);
+    if (PET_LEVELS.has(lvl) && info.pet.heldItem !== 'PET_ITEM_TIER_BOOST' && !info.pet.candyUsed) {
+      const byLvl = pets[info.id] || (pets[info.id] = {});
+      const p = byLvl[lvl] || (byLvl[lvl] = [a.starting_bid, 0]);
+      p[0] = Math.min(p[0], a.starting_bid);
+      p[1]++;
+    }
     const unit = a.starting_bid / info.count;
     const all = ahAll[info.id] || (ahAll[info.id] = [unit, 0]);
     all[0] = Math.min(all[0], unit);
@@ -102,6 +113,27 @@ for (const v of Object.values(ahAll)) v[0] = round(v[0]);
 
 fs.writeFileSync(path.join(dataDir, 'latest.json'), JSON.stringify({ ts, bazaar, ah }));
 fs.writeFileSync(path.join(dataDir, 'market.json'), JSON.stringify({ ts, bz: bzAll, ah: ahAll }));
+fs.writeFileSync(path.join(dataDir, 'pets.json'), JSON.stringify({ ts, pets }));
+
+// Pet XP tables and skill of each pet (NotEnoughUpdates repo, constants/pets.json), refreshed daily.
+const petXpFile = path.join(dataDir, 'petxp.json');
+const petXpOld = fs.existsSync(petXpFile) ? JSON.parse(fs.readFileSync(petXpFile, 'utf8')) : null;
+if (!petXpOld || Date.now() - petXpOld.fetchedAt > 24 * 3600 * 1000) {
+  try {
+    const c = await getJson('neu_pets', 'https://raw.githubusercontent.com/NotEnoughUpdates/NotEnoughUpdates-REPO/master/constants/pets.json');
+    if (!c.pet_levels?.length) throw new Error('no pet_levels');
+    fs.writeFileSync(petXpFile, JSON.stringify({
+      fetchedAt: Date.now(),
+      levels: c.pet_levels,
+      offset: c.pet_rarity_offset,
+      custom: c.custom_pet_leveling || {},
+      types: c.pet_types || {},
+      names: c.id_to_display_name || {},
+    }));
+  } catch (e) {
+    console.error(`Pet XP not refreshed: ${e.message}`);
+  }
+}
 
 // NPC sell prices change rarely; refresh them once a day. A failed refresh keeps the old file.
 const npcFile = path.join(dataDir, 'npc.json');
