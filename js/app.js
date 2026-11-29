@@ -1745,11 +1745,11 @@ function mineSection(m) {
       : diff != null && r.slotSec > 0 ? diff / (r.slotSec / 3600) : null;
     const hcls = m.noSell ? '' : null;
     const dcls = diff == null || Math.abs(diff) < 0.5 ? '' : diff > 0 ? 'pos' : 'neg';
-    // Craft routes (Coal): the whole amount to buy for every craft, not one craft's.
-    const ex = r.crafts != null
-      ? (r.crafts > 0 ? r.extras.filter((e) => e.count > 0).map((e) => `<b>${fmtAmt(e.count * r.crafts)}× ${esc(anyName(e.id))} al</b> (${r.crafts > 1 ? `${fmtAmt(r.crafts)} craft × ${e.count}, ` : ''}tanesi ${coins(e.unit)}, toplam ${coins(e.total == null ? null : e.total * r.crafts)})`).join(', ') : '')
-      : (r.extras || []).filter((e) => e.count > 0)
-        .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
+    // Craft routes (Coal): the whole amount to buy goes under the extra cost (Mito), not in 'Ek:'.
+    const buyAll = r.crafts > 0 ? r.extras.filter((e) => e.count > 0)
+      .map((e) => `<br><span class="small"><b>${fmtAmt(e.count * r.crafts)}× ${esc(anyName(e.id))} al</b></span><br><span class="muted small">tanesi ${coins(e.unit)}</span>`).join('') : '';
+    const ex = r.crafts != null ? '' : (r.extras || []).filter((e) => e.count > 0)
+      .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
     const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${thinTag(r.product)}`
       + (r.per ? ` <span class="muted small">(${r.per} Enchanted/adet)</span>` : '')
       + (r.recipe ? `<br><span class="muted small">Tarif: ${esc(r.recipe)}</span>` : '')
@@ -1769,7 +1769,7 @@ function mineSection(m) {
     return `<tr>
       <td class="nowrap"><label class="check"><input type="radio" name="route-${m.id}" data-route="${m.id}" value="${esc(r.label)}"${r === c.chosen ? ' checked' : ''}> ${esc(r.label)}</label>${r === c.best ? ' <span class="tag pos">En kârlı</span>' : ''}</td>
       <td>${what}${npcLine}${ex ? `<br><span class="muted small">Ek: ${ex}</span>` : ''}</td>
-      <td class="num">${r.extraCost ? coins(r.extraCost) : '—'}</td>
+      <td class="num">${r.extraCost ? coins(r.extraCost) : '—'}${buyAll}</td>
       <td class="num">${coins(r.gross)}</td>
       <td class="num${r === c.best ? ' best' : ''}">${coins(r.total)}</td>
       <td class="num">${ench > 0 && r.total != null ? coins(r.total / ench) : '—'}</td>
