@@ -1385,6 +1385,19 @@ const MINE = [
     ['OBSIDIAN', 'Obsidian', 'OBSIDIAN', 'ENCHANTED_OBSIDIAN', null],
   ].map(([id, name, raw, ench, eblock]) => ({ id: `ORE_${id}`, name, noSell: true, ore: true, raw, ench, eblock, top: eblock || ench, view: 'ORE' })),
 ];
+// Coal (Mito, 2026-11-29): never sold as Enchanted Coal Block (it pays ~1 coin per Coal against ~9 for
+// Enchanted Coal). Sold as Enchanted Coal or crafted into another item; the card compares them and the
+// best one counts. Recipes checked on the wiki (Enchanted Coal / Enchanted Charcoal / Enchanted Coal
+// Block pages). Items only on the Auction House (Hyper Furnace, Repelling Candle) and non-sellable ones
+// (minions, sacks) are left out. `ench`/`raw` = Coal used per craft, `out` = pieces made, `buy` = bought
+// ingredients (a list = the cheapest of them, e.g. any wood). Same list in scripts/mod-values.mjs.
+const LOGS = ['LOG', 'LOG:1', 'LOG:2', 'LOG:3', 'LOG_2', 'LOG_2:1'];
+const COAL_CRAFTS = [
+  { product: 'SULPHURIC_COAL', label: 'Sulphuric Coal craftla', ench: 16, out: 4, buy: [['ENCHANTED_SULPHUR', 1]] },
+  { product: 'ENCHANTED_CHARCOAL', label: 'Enchanted Charcoal craftla', raw: 128, out: 1, buy: [[LOGS, 32]] },
+  { product: 'ENCHANTED_LAVA_BUCKET', label: 'Enchanted Coal Block → Enchanted Lava Bucket', ench: 320, out: 1, buy: [['ENCHANTED_IRON', 3]] },
+];
+Object.assign(MINE.find((m) => m.id === 'ORE_COAL'), { view: 'COAL', crafts: COAL_CRAFTS, top: 'ENCHANTED_COAL' });
 const forgeRecipe = (id) => recipes.find((r) => r.id === id);
 const fmtAmt = (n, d = 0) => n.toLocaleString('tr-TR', { maximumFractionDigits: d });
 // Raw pieces per Enchanted, from the crafting table recipe (160 for most).
@@ -1449,6 +1462,27 @@ function metalRoutes(m, enchAmount, rate = false) {
   if (!m.noSell) {
     if (raw.net != null) rows.push(metalRoute(m, 'Ham olarak sat', m.raw, enchAmount * ratio, 0, 0, [], false));
     rows.push(metalRoute(m, 'Enchanted olarak sat', m.ench, enchAmount, 0, 0, [], false));
+  }
+
+  // Coal: sold as Enchanted Coal, or crafted into another item (crafting table, no forge time).
+  if (m.crafts) {
+    rows.push(metalRoute(m, `${anyName(m.ench)} olarak sat`, m.ench, enchAmount, 0, 0, [], false));
+    for (const c of m.crafts) {
+      const perE = c.ench ?? c.raw / ratio; // Enchanted used per craft
+      const k = Math.floor(enchAmount / perE + 1e-9);
+      const ex = c.buy.map(([id, count]) => {
+        const pick = Array.isArray(id) ? id.reduce((b, x) => { const u = marketBuy(x).unit; return u != null && (b == null || u < marketBuy(b).unit) ? x : b; }, null) || id[0] : id;
+        const unit = marketBuy(pick).unit;
+        return { id: pick, count, unit, total: unit == null ? null : unit * count };
+      });
+      const cost = ex.some((e) => e.total == null) ? null : ex.reduce((t, e) => t + e.total, 0) * k;
+      const used = c.ench ? `${c.ench} ${anyName(m.ench)}` : `${c.raw} ${anyName(m.raw)}`;
+      rows.push({
+        ...metalRoute(m, c.label, c.product, k * c.out, cost, enchAmount - k * perE, [], false), extras: ex,
+        recipe: `${used} + ${ex.map((e) => `${e.count} ${anyName(e.id)}`).join(' + ')} → ${c.out} adet`,
+      });
+    }
+    return rows;
   }
 
   // Ores: one route, sold as Enchanted Block (or Enchanted when there is no block).
@@ -1716,6 +1750,7 @@ function mineSection(m) {
       .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
     const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${thinTag(r.product)}`
       + (r.per ? ` <span class="muted small">(${r.per} Enchanted/adet)</span>` : '')
+      + (r.recipe ? `<br><span class="muted small">Tarif: ${esc(r.recipe)}</span>` : '')
       + (r.leftover > 0.001 ? `<br><span class="muted small">+ ${fmtAmt(r.leftover, 1)} Enchanted artar, sende kalır</span>` : '')
       + (c.rawLeft > 0 && r.product !== m.raw ? `<br><span class="muted small">+ ${fmtAmt(c.rawLeft)} ham artar, sende kalır</span>` : '')
       + (r.pair ? `<br><span class="muted small">${r.pair.buy.map((i) => esc(anyName(i.id))).join(', ')} alınır.`
@@ -1736,7 +1771,7 @@ function mineSection(m) {
       <td class="num">${coins(r.gross)}</td>
       <td class="num${r === c.best ? ' best' : ''}">${coins(r.total)}</td>
       <td class="num">${ench > 0 && r.total != null ? coins(r.total / ench) : '—'}</td>
-      <td class="num ${dcls}">${r.product === m.ench || (m.noSell && r === c.best) ? '—' : coins(diff)}</td>
+      <td class="num ${dcls}">${(r.product === m.ench && !m.crafts) || (m.noSell && r === c.best) ? '—' : coins(diff)}</td>
       <td class="num">${r.slotSec ? duration(r.wallSec) : '—'}</td>
       <td class="num ${hcls ?? dcls}">${coins(perHour)}</td>
       <td class="num">${r.demand == null ? '—' : `${coins(r.demand)}/hf`}</td>
@@ -1770,7 +1805,7 @@ function mineSection(m) {
       </tr></thead>
       <tbody>${tr}</tbody>
     </table></div>
-    <p class="muted small">Soldaki yuvarlaktan hangi yolu seçersen alttaki toplamda o sayılır (varsayılan en kârlısı; seçimin kaydedilmez, sayfa yenilenince en kârlıya döner).${m.noSell ? ' Ham ya da Enchanted satış büyük miktarda gerçekçi olmadığı için seçenek değil; son forge\'a yetmeyen kısım sende kalır ve toplama katılmaz.' : ' Son forge\'a yetmeyen Enchanted ve ham artıkları satılmaz, sende kalır ve toplama katılmaz.'}</p>`
+    <p class="muted small">Soldaki yuvarlaktan hangi yolu seçersen alttaki toplamda o sayılır (varsayılan en kârlısı; seçimin kaydedilmez, sayfa yenilenince en kârlıya döner).${m.crafts ? ' Coal hiç Enchanted Coal Block olarak satılmaz: Enchanted Coal olarak satılır ya da başka iteme craftlanır (ek malzemeler satın alınmış sayılır). Son craft\'a yetmeyen kısım sende kalır ve toplama katılmaz. Mod da Coal\'ı en kârlı yola göre değerler.' : m.noSell ? ' Ham ya da Enchanted satış büyük miktarda gerçekçi olmadığı için seçenek değil; son forge\'a yetmeyen kısım sende kalır ve toplama katılmaz.' : ' Son forge\'a yetmeyen Enchanted ve ham artıkları satılmaz, sende kalır ve toplama katılmaz.'}</p>`
     : '<p class="muted small">Adet yaz ya da yukarıdan "Sack\'lerden çek".</p>'}
     ${m.id === 'UMBER' || (m.id === 'TUNGSTEN' && S.mineView === 'TUNGSTEN') ? perfectSection() : ''}
     ${m.id === 'GLACITE' ? amalgSection() : ''}
