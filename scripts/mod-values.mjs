@@ -186,16 +186,14 @@ for (const o of ORES) {
 }
 
 // Coal (Mito, 2026-11-29): never sold as Enchanted Coal Block. Like the site's Coal card (COAL_CRAFTS in
-// js/app.js): the best of selling Enchanted Coal or crafting it into Sulphuric Coal, Enchanted Charcoal
-// or Enchanted Lava Bucket (bought ingredients taken off). One Coal is worth its share of that; every
+// js/app.js): the best of selling Enchanted Coal or crafting it into Sulphuric Coal
+// or Enchanted Lava Bucket (only crafts from Enchanted Coal, Mito; bought ingredients taken off). One Coal is worth its share of that; every
 // form (Coal, Block of Coal, Enchanted Coal, Enchanted Coal Block) is its Coal units times that.
 {
-  const LOGS = ['LOG', 'LOG:1', 'LOG:2', 'LOG:3', 'LOG_2', 'LOG_2:1'];
   const enchR = craftRatio('ENCHANTED_COAL', 'COAL');
   const CRAFTS = [
     ['ench', 'ENCHANTED_COAL', enchR, 1, []],
     ['sulphuric', 'SULPHURIC_COAL', 16 * enchR, 4, [['ENCHANTED_SULPHUR', 1]]],
-    ['charcoal', 'ENCHANTED_CHARCOAL', 128, 1, [[LOGS, 32]]],
     ['lava', 'ENCHANTED_LAVA_BUCKET', 320 * enchR, 1, [['ENCHANTED_IRON', 3]]],
   ];
   let best = null;
