@@ -1477,7 +1477,9 @@ function metalRoutes(m, enchAmount, rate = false) {
       const cost = ex.some((e) => e.total == null) ? null : ex.reduce((t, e) => t + e.total, 0) * k;
       const used = c.ench ? `${c.ench} ${anyName(m.ench)}` : `${c.raw} ${anyName(m.raw)}`;
       rows.push({
+        // Crafts the held Enchanted Coal makes alone; the rest needs raw Coal crafted into Enchanted first.
         ...metalRoute(m, c.label, c.product, k * c.out, cost, enchAmount - k * perE, [], false), extras: ex, crafts: k,
+        heldCrafts: c.ench ? Math.min(k, Math.floor(mineHold(m).ench / perE + 1e-9)) : k,
         recipe: `${used} + ${ex.map((e) => `${e.count} ${anyName(e.id)}`).join(' + ')} → ${c.out} adet`,
       });
     }
@@ -1746,8 +1748,14 @@ function mineSection(m) {
     const hcls = m.noSell ? '' : null;
     const dcls = diff == null || Math.abs(diff) < 0.5 ? '' : diff > 0 ? 'pos' : 'neg';
     // Craft routes (Coal): the whole amount to buy goes under the extra cost (Mito), not in 'Ek:'.
-    const buyAll = r.crafts > 0 ? r.extras.filter((e) => e.count > 0)
-      .map((e) => `<br><span class="small"><b>${fmtAmt(e.count * r.crafts)}× ${esc(anyName(e.id))} al</b></span><br><span class="muted small">tanesi ${coins(e.unit)}</span>`).join('') : '';
+    // Split: what the held Enchanted Coal needs, and what raw Coal needs once crafted into Enchanted.
+    const buyAll = r.crafts > 0 ? r.extras.filter((e) => e.count > 0).map((e) => {
+      const held = e.count * r.heldCrafts, raw = e.count * (r.crafts - r.heldCrafts);
+      return (held > 0 ? `<br><span class="small"><b>${fmtAmt(held)}× ${esc(anyName(e.id))} al</b></span>`
+          + `<br><span class="muted small">elindeki ${esc(anyName(m.ench))} için</span>` : '')
+        + (raw > 0 ? `<br><span class="small"><b>${held > 0 ? '+ ' : ''}${fmtAmt(raw)}× ${esc(anyName(e.id))} al</b></span><br><span class="muted small">ham ${esc(anyName(m.raw))}'ı önce ${esc(anyName(m.ench))}'a craftlarsan</span>` : '')
+        + `<br><span class="muted small">tanesi ${coins(e.unit)}</span>`;
+    }).join('') : '';
     const ex = r.crafts != null ? '' : (r.extras || []).filter((e) => e.count > 0)
       .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
     const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${thinTag(r.product)}`
@@ -2983,7 +2991,8 @@ async function fetchSacks() {
       const raw = sacks[m.raw] || 0;
       let ench = m.ench ? sacks[m.ench] || 0 : 0;
       // Ores: Enchanted Blocks in the sacks count as the Enchanted they are made of.
-      if (m.ore && m.eblock && sacks[m.eblock]) {
+      // Not Coal: an Enchanted Coal Block can't be made back into Enchanted Coal for its crafts (Mito).
+      if (m.ore && m.eblock && !m.crafts && sacks[m.eblock]) {
         const per = craftsBy.get(m.eblock)?.find((x) => x.inputs.length === 1 && x.inputs[0].id === m.ench)?.inputs[0].count || 160;
         ench += sacks[m.eblock] * per;
       }
