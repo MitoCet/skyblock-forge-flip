@@ -158,7 +158,6 @@ for (const m of MINE) {
 // worth its raw units times that, so crafting between forms never changes the value. Families
 // start with ORE_ (the mod's "Ore" heading).
 const ORES = [
-  { id: 'COAL', raw: 'COAL', block: ['COAL_BLOCK', 9], ench: 'ENCHANTED_COAL', eblock: 'ENCHANTED_COAL_BLOCK' },
   { id: 'IRON', raw: 'IRON_INGOT', ore: 'IRON_ORE', block: ['IRON_BLOCK', 9], ench: 'ENCHANTED_IRON', eblock: 'ENCHANTED_IRON_BLOCK' },
   { id: 'GOLD', raw: 'GOLD_INGOT', ore: 'GOLD_ORE', block: ['GOLD_BLOCK', 9], ench: 'ENCHANTED_GOLD', eblock: 'ENCHANTED_GOLD_BLOCK' },
   { id: 'DIAMOND', raw: 'DIAMOND', block: ['DIAMOND_BLOCK', 9], ench: 'ENCHANTED_DIAMOND', eblock: 'ENCHANTED_DIAMOND_BLOCK' },
@@ -184,6 +183,36 @@ for (const o of ORES) {
   if (sale == null) continue;
   const perRaw = sale / topUnits;
   for (const [id, units] of forms) put(id, perRaw * units, `ORE_${o.id}`, o.eblock ? 'eblock' : 'ench');
+}
+
+// Coal (Mito, 2026-11-29): never sold as Enchanted Coal Block. Like the site's Coal card (COAL_CRAFTS in
+// js/app.js): the best of selling Enchanted Coal or crafting it into Sulphuric Coal, Enchanted Charcoal
+// or Enchanted Lava Bucket (bought ingredients taken off). One Coal is worth its share of that; every
+// form (Coal, Block of Coal, Enchanted Coal, Enchanted Coal Block) is its Coal units times that.
+{
+  const LOGS = ['LOG', 'LOG:1', 'LOG:2', 'LOG:3', 'LOG_2', 'LOG_2:1'];
+  const enchR = craftRatio('ENCHANTED_COAL', 'COAL');
+  const CRAFTS = [
+    ['ench', 'ENCHANTED_COAL', enchR, 1, []],
+    ['sulphuric', 'SULPHURIC_COAL', 16 * enchR, 4, [['ENCHANTED_SULPHUR', 1]]],
+    ['charcoal', 'ENCHANTED_CHARCOAL', 128, 1, [[LOGS, 32]]],
+    ['lava', 'ENCHANTED_LAVA_BUCKET', 320 * enchR, 1, [['ENCHANTED_IRON', 3]]],
+  ];
+  let best = null;
+  for (const [route, product, coal, out, buy] of CRAFTS) {
+    const sale = marketSell(product);
+    const cost = buy.reduce((t, [id, n]) => {
+      const u = Array.isArray(id) ? Math.min(...id.map(marketBuy).filter((x) => x != null)) : marketBuy(id);
+      return t == null || u == null || !Number.isFinite(u) ? null : t + u * n;
+    }, 0);
+    if (sale == null || cost == null) continue;
+    const perRaw = (sale * out - cost) / coal;
+    if (!best || perRaw > best[1]) best = [route, perRaw];
+  }
+  if (best) {
+    const forms = [['COAL', 1], ['COAL_BLOCK', 9], ['ENCHANTED_COAL', enchR], ['ENCHANTED_COAL_BLOCK', enchR * craftRatio('ENCHANTED_COAL_BLOCK', 'ENCHANTED_COAL')]];
+    for (const [id, units] of forms) put(id, best[1] * units, 'ORE_COAL', best[0]);
+  }
 }
 
 // Gemstones: one Rough is worth its share of the best of Fine or Flawless (Rough and Flawed are
