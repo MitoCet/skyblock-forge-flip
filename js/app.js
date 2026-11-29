@@ -1477,7 +1477,7 @@ function metalRoutes(m, enchAmount, rate = false) {
       const cost = ex.some((e) => e.total == null) ? null : ex.reduce((t, e) => t + e.total, 0) * k;
       const used = c.ench ? `${c.ench} ${anyName(m.ench)}` : `${c.raw} ${anyName(m.raw)}`;
       rows.push({
-        ...metalRoute(m, c.label, c.product, k * c.out, cost, enchAmount - k * perE, [], false), extras: ex,
+        ...metalRoute(m, c.label, c.product, k * c.out, cost, enchAmount - k * perE, [], false), extras: ex, crafts: k,
         recipe: `${used} + ${ex.map((e) => `${e.count} ${anyName(e.id)}`).join(' + ')} → ${c.out} adet`,
       });
     }
@@ -1745,8 +1745,11 @@ function mineSection(m) {
       : diff != null && r.slotSec > 0 ? diff / (r.slotSec / 3600) : null;
     const hcls = m.noSell ? '' : null;
     const dcls = diff == null || Math.abs(diff) < 0.5 ? '' : diff > 0 ? 'pos' : 'neg';
-    const ex = (r.extras || []).filter((e) => e.count > 0)
-      .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
+    // Craft routes (Coal): the whole amount to buy for every craft, not one craft's.
+    const ex = r.crafts != null
+      ? (r.crafts > 0 ? r.extras.filter((e) => e.count > 0).map((e) => `<b>${fmtAmt(e.count * r.crafts)}× ${esc(anyName(e.id))} al</b> (${r.crafts > 1 ? `${fmtAmt(r.crafts)} craft × ${e.count}, ` : ''}tanesi ${coins(e.unit)}, toplam ${coins(e.total == null ? null : e.total * r.crafts)})`).join(', ') : '')
+      : (r.extras || []).filter((e) => e.count > 0)
+        .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
     const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${thinTag(r.product)}`
       + (r.per ? ` <span class="muted small">(${r.per} Enchanted/adet)</span>` : '')
       + (r.recipe ? `<br><span class="muted small">Tarif: ${esc(r.recipe)}</span>` : '')
