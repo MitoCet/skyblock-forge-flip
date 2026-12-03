@@ -6,7 +6,7 @@
   <title>Skyblock Forge Flip</title>
   <link rel="stylesheet" href="css/style.css?v=20261116a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261129e" defer></script>
+  <script src="js/app.js?v=20261203a" defer></script>
 </head>
 <body>
   <header class="top">
@@ -363,7 +363,7 @@
           </select>
         </label>
         <label class="check" title="Perfect Plate ve Skeleton Key hesabında Tungsten ve Umber Plate'i satın alma fiyatıyla değil, satsan alacağın net fiyatla sayar."><input type="checkbox" data-setting="metalOwnPlates"> Tungsten/Umber Plate'i kendim yapıyorum</label>
-        <label class="check" title="NPC'ye satışta vergi yoktur. İşaretliyse gemstone hesabında Bazaar net fiyatı ile NPC fiyatından hangisi yüksekse o kullanılır."><input data-setting="scNpc" type="checkbox"> Gemstone'da NPC'ye satmayı da hesaba kat</label>
+        <label class="check" title="NPC'ye satışta vergi yoktur. İşaretliyse Mining kartlarında her ürünün bir de 'NPC'ye sat' yolu olur, gemstone ve forge tablolarında Bazaar net fiyatı ile NPC fiyatından yüksek olan kullanılır. Bütün sekmelerde aynı ayar."><input data-setting="scNpc" type="checkbox"> NPC'ye satmayı da hesaba kat</label>
       </div>
       <div id="mineForge" class="card calc" hidden></div>
       <div id="mineBody"></div>
@@ -475,6 +475,7 @@
           <label>Quick Forge seviyesi (0–20) <input id="qfLevel" type="number" min="0" max="20"></label>
           <label class="check"><input id="moltenForge" type="checkbox"> Cole'un Molten Forge perki açık (forge süresi −%25, Cole mayor ya da minister iken)</label>
           <label>Bazaar satış vergisi (%) <input id="bzTax" type="number" min="0" max="5" step="0.025"></label>
+          <label class="check" title="Bütün sekmelerde aynı ayar."><input data-setting="scNpc" type="checkbox"> NPC'ye satmayı da hesaba kat (ayrı yol olarak karşılaştırılır, vergisiz)</label>
           <p class="muted small" id="effectiveInfo"></p>
         </div>
         <div class="card">
