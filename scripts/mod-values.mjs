@@ -1,6 +1,6 @@
 // Writes mod-values.json for the Mining-Profit-Calc Minecraft mod: what one unit of an item
 // is worth, worked out the same way as the site's Mining tab with the site's default settings
-// (sell offer, instant buy, 1.25% Bazaar tax, NPC price on every sale when it pays more).
+// (sell offer, instant buy, 1.25% Bazaar tax, NPC sale compared as its own route).
 // KEEP IN SYNC with MINE / metalRoutes / gemPlan in js/app.js: when the site's mining rules
 // change, change this file in the same PR so the mod values items the same way.
 // Usage: node scripts/mod-values.mjs <dataDir>
@@ -29,7 +29,7 @@ function ahFee(price) {
   return price * (listing + claim);
 }
 // Sell offer: undercut the lowest sell order by 0.1 (site default).
-function marketSellRaw(id) {
+function marketSell(id) {
   const b = market.bz[id];
   if (b) {
     const unit = b[0] != null ? b[0] - 0.1 : b[1];
@@ -46,14 +46,20 @@ function marketBuy(id) {
   if (a) return a[0];
   return isFreeCrystal(id) ? 0 : null;
 }
-// Like the site's marketSell with 'NPC'ye satmayı da hesaba kat' on (default): the NPC price when it
-// pays more (untaxed). Used for every sale, so every route compares the NPC too (Mito, 2026-12-03).
-function marketSell(id) {
-  const m = marketSellRaw(id);
-  const npc = npcData.npc[id] ?? null;
+// Like the site's bestSale with "NPC" on: the NPC price when it pays more.
+const npcSell = (id) => npcData.npc[id] ?? null;
+function bestSale(id) {
+  const m = marketSell(id);
+  const npc = npcSell(id);
   return npc != null && (m == null || npc > m) ? npc : m;
 }
-const bestSale = marketSell;
+// A route and its NPC twin (Mito, 2026-12-03: selling to the NPC is compared like every other method,
+// as the site's 'NPC'ye sat' rows; route name 'npc-<route>'). `value(sale)` = coins per unit for a sale price.
+function pushBoth(routes, name, id, value) {
+  const s = marketSell(id), n = npcSell(id);
+  if (s != null) { const v = value(s); if (v != null) routes.push([name, v]); }
+  if (n != null) { const v = value(n); if (v != null) routes.push([`npc-${name}`, v]); }
+}
 
 // Same list as MINE in js/app.js.
 const MINE = [
@@ -89,32 +95,29 @@ function bestPerEnch(m) {
   const ratio = enchRatio(m);
   const routes = [];
   if (!m.noSell) {
-    const raw = marketSell(m.raw);
-    if (raw != null) routes.push(['raw', raw * ratio]);
-    const ench = marketSell(m.ench);
-    if (ench != null) routes.push(['ench', ench]);
+    pushBoth(routes, 'raw', m.raw, (s) => s * ratio);
+    pushBoth(routes, 'ench', m.ench, (s) => s);
   }
   const keyR = m.key && forgeRecipe(m.key);
   const keyPer = keyR?.inputs.find((i) => i.id === m.ench)?.count;
   if (keyPer) {
-    const sale = marketSell(m.key), ex = extraCost(keyR, m.ench);
-    if (sale != null && ex != null) routes.push(['key', (sale * keyR.count - ex) / keyPer]);
+    const ex = extraCost(keyR, m.ench);
+    if (ex != null) pushBoth(routes, 'key', m.key, (sale) => (sale * keyR.count - ex) / keyPer);
   }
   const upC = m.craftUp && craftsBy.get(m.craftUp)?.find((x) => x.inputs.length === 1 && x.inputs[0].id === m.ench);
   if (upC) {
-    const sale = marketSell(m.craftUp);
-    if (sale != null) routes.push(['craft', sale / (upC.inputs[0].count / upC.count)]);
+    pushBoth(routes, 'craft', m.craftUp, (sale) => sale / (upC.inputs[0].count / upC.count));
   }
   const refR = m.refined && forgeRecipe(m.refined);
   const refPer = refR?.inputs.find((i) => i.id === m.ench)?.count;
   if (refPer) {
-    const sale = marketSell(m.refined), ex = extraCost(refR, m.ench);
-    if (sale != null && ex != null) routes.push(['refined', (sale * refR.count - ex) / refPer]);
+    const ex = extraCost(refR, m.ench);
+    if (ex != null) pushBoth(routes, 'refined', m.refined, (sale) => (sale * refR.count - ex) / refPer);
     const plateR = m.plate && forgeRecipe(m.plate);
     const perPlate = plateR?.inputs.find((i) => i.id === m.refined)?.count;
     if (plateR && perPlate && ex != null) {
       const ps = marketSell(m.plate), ex2 = extraCost(plateR, m.refined);
-      if (ps != null && ex2 != null) routes.push(['plate', (ps * plateR.count - ex2 - ex * perPlate) / (refPer * perPlate)]);
+      if (ex2 != null) pushBoth(routes, 'plate', m.plate, (sale) => (sale * plateR.count - ex2 - ex * perPlate) / (refPer * perPlate));
       // Plate → Perfect Plate (site route 'Refined → Plate → Perfect Plate', Mito 2026-11-15): only Mithril
       // Plate is bought, the other metal's Plate is the player's own; the gain over selling both Plates is
       // split half and half between Tungsten and Umber, as on the site's cards.
@@ -147,7 +150,13 @@ const put = (id, v, fam, route) => {
 };
 
 for (const m of MINE) {
-  if (m.simple) { put(m.raw, marketSell(m.raw), m.id, 'sell'); continue; }
+  if (m.simple) {
+    const routes = [];
+    pushBoth(routes, 'sell', m.raw, (s) => s);
+    const best = routes.reduce((b, r) => (!b || r[1] > b[1] ? r : b), null);
+    if (best) put(m.raw, best[1], m.id, best[0]);
+    continue;
+  }
   const best = bestPerEnch(m);
   if (!best) continue;
   put(m.ench, best[1], m.id, best[0]);
@@ -181,10 +190,12 @@ for (const o of ORES) {
   if (o.block) forms.push(o.block);
   const topUnits = o.eblock ? enchR * craftRatio(o.eblock, o.ench) : enchR;
   if (o.eblock) forms.push([o.eblock, topUnits]);
-  const sale = marketSell(o.eblock || o.ench);
-  if (sale == null) continue;
-  const perRaw = sale / topUnits;
-  for (const [id, units] of forms) put(id, perRaw * units, `ORE_${o.id}`, o.eblock ? 'eblock' : 'ench');
+  // Sold as Enchanted Block on the Bazaar or to the NPC, whichever pays more (site's 'NPC'ye sat' row).
+  const routes = [];
+  pushBoth(routes, o.eblock ? 'eblock' : 'ench', o.eblock || o.ench, (s) => s / topUnits);
+  const best = routes.reduce((b, r) => (!b || r[1] > b[1] ? r : b), null);
+  if (!best) continue;
+  for (const [id, units] of forms) put(id, best[1] * units, `ORE_${o.id}`, best[0]);
 }
 
 // Coal (Mito, 2026-11-29): never sold as Enchanted Coal Block. Like the site's Coal card (COAL_CRAFTS in
@@ -200,14 +211,14 @@ for (const o of ORES) {
   ];
   let best = null;
   for (const [route, product, coal, out, buy] of CRAFTS) {
-    const sale = marketSell(product);
     const cost = buy.reduce((t, [id, n]) => {
       const u = Array.isArray(id) ? Math.min(...id.map(marketBuy).filter((x) => x != null)) : marketBuy(id);
       return t == null || u == null || !Number.isFinite(u) ? null : t + u * n;
     }, 0);
-    if (sale == null || cost == null) continue;
-    const perRaw = (sale * out - cost) / coal;
-    if (!best || perRaw > best[1]) best = [route, perRaw];
+    if (cost == null) continue;
+    const routes = [];
+    pushBoth(routes, route, product, (sale) => (sale * out - cost) / coal);
+    for (const r of routes) if (!best || r[1] > best[1]) best = r;
   }
   if (best) {
     const forms = [['COAL', 1], ['COAL_BLOCK', 9], ['ENCHANTED_COAL', enchR], ['ENCHANTED_COAL_BLOCK', enchR * craftRatio('ENCHANTED_COAL_BLOCK', 'ENCHANTED_COAL')]];
@@ -232,7 +243,7 @@ for (const t of gemTypes) {
 
 // Everything else (corpse loot such as keys, enchanted books, dyes…): sold as it is.
 for (const id of new Set([...Object.keys(market.bz), ...Object.keys(market.ah)])) {
-  if (!items[id]) put(id, marketSell(id));
+  if (!items[id]) put(id, bestSale(id)); // NPC when it pays more
 }
 
 const names = { ...recipeNames, ...npcData.names };

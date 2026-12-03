@@ -195,10 +195,12 @@ function saleValueMarket(id, count) {
   return { market: 'unknown', unit: null, net: null, demand: null, src: 'missing' };
 }
 
-// NPC sell price as one more way to sell (Mito, 2026-12-03: "en iyi yöntem" everywhere also compares
-// the NPC). NPC sales are untaxed; when the NPC pays more than the Bazaar/AH net, that price is used and
-// the sale gets npc: true (market stays the Bazaar/AH one, so market filters and charts keep working).
-// Off with the 'NPC'ye satmayı da hesaba kat' setting; a hand-typed price is never replaced.
+// NPC sell price as one more way to sell (Mito, 2026-12-03: compared like every other method). NPC
+// sales are untaxed. Mining cards get their own 'NPC'ye sat' route rows (metalRoutes); single-price
+// tables (forge, gemstone tiers, craft or sell) use withNpc: when the NPC pays more than the Bazaar/AH
+// net, that price is used and the sale gets npc: true (market stays the Bazaar/AH one, so market filters
+// and charts keep working). Off with the 'NPC'ye satmayı da hesaba kat' setting; a hand-typed price is
+// never replaced.
 const npcUnit = (id) => (S.scNpc && S.overrides[id] == null ? npcData?.npc?.[id] ?? null : null);
 function withNpc(id, sale, count = 1) {
   const npc = npcUnit(id);
@@ -956,9 +958,6 @@ function marketBuy(id) {
 
 // Net coins from selling one unit (Bazaar after tax, AH after fees).
 function marketSell(id) {
-  return withNpc(id, marketSellRaw(id));
-}
-function marketSellRaw(id) {
   const manual = S.overrides[id];
   const b = market.bz[id];
   if (b) {
@@ -1089,7 +1088,7 @@ async function renderCraft() {
 // For materials you already have: sell them as they are, or craft them and sell the result.
 // Both sides are net: Bazaar tax and AH fees come off, NPC sales are untaxed.
 function bestSale(id) {
-  const m = marketSell(id); // NPC already compared there
+  const m = withNpc(id, marketSell(id));
   return { net: m.net, where: m.npc ? 'npc' : m.market, market: m.market, demand: m.demand };
 }
 
@@ -1438,10 +1437,10 @@ function extras(r, skip) {
 
 // One route: `n` forges of the product, `leftover` Enchanted sold as is.
 // `stages` are [jobs, seconds per job] run back to back on the forge slots.
-function metalRoute(m, label, product, n, extraCost, leftover, stages, missing) {
+function metalRoute(m, label, product, n, extraCost, leftover, stages, missing, npc = false) {
   const { slots, qfLevel } = effective();
   const k = 1 - forgeCut(qfLevel) / 100;
-  const sale = marketSell(product);
+  const sale = npc ? { net: npcUnit(product), demand: null } : marketSell(product);
   const ok = !missing && sale.net != null && extraCost != null;
   // Enchanted left over after the last full forge is kept, never sold (counted as 0).
   const slotSec = stages.reduce((t, [jobs, sec]) => t + jobs * sec * k, 0);
@@ -1450,7 +1449,7 @@ function metalRoute(m, label, product, n, extraCost, leftover, stages, missing) 
     label, product, n, extraCost, leftover,
     gross: sale.net == null ? null : sale.net * n,
     total: ok ? sale.net * n - extraCost : null,
-    slotSec, wallSec, demand: sale.demand, npc: sale.npc, unit: sale.net, marketNet: sale.marketNet,
+    slotSec, wallSec, demand: sale.demand, npc, unit: sale.net,
   };
 }
 
@@ -1477,7 +1476,21 @@ function perfectPair(m) {
   return { recipe, om, other, value, buy, valueBuy, buyOk };
 }
 
+// Every route that sells an item the NPC buys gets a twin selling it to the NPC instead (Mito,
+// 2026-12-03: NPC is compared like every other method). Same amounts, costs and forge time; the sale is
+// the untaxed NPC price. Perfect Plate rows (split value) and items without an NPC price get none.
+const npcLabel = (label) => (/ olarak sat$/.test(label) ? label.replace(/ olarak sat$/, " NPC'ye sat") : `${label} → NPC'ye sat`);
+function npcTwin(r) {
+  const unit = npcUnit(r.product);
+  if (unit == null || r.pair) return null;
+  const gross = unit * r.n;
+  return { ...r, label: npcLabel(r.label), npc: true, unit, demand: null, gross, total: r.extraCost == null ? null : gross - r.extraCost };
+}
 function metalRoutes(m, enchAmount, rate = false) {
+  const rows = metalRoutesMarket(m, enchAmount, rate);
+  return rows.flatMap((r) => [r, npcTwin(r)].filter(Boolean));
+}
+function metalRoutesMarket(m, enchAmount, rate = false) {
   const ratio = enchRatio(m);
   const rows = [];
   const raw = marketSell(m.raw);
@@ -1588,8 +1601,12 @@ const mineHold = (m) => ({ raw: Math.max(0, Number(S.mine[m.id]?.raw) || 0), enc
 function mineCalc(m) {
   const { raw, ench } = mineHold(m);
   if (m.simple) {
-    const r = metalRoute(m, 'Olduğu gibi sat', m.raw, raw, 0, 0, [], false);
-    return { raw, ench: 0, whole: 0, rawLeft: 0, rows: [r], best: r, chosen: r, has: raw > 0 };
+    const rows = [metalRoute(m, 'Olduğu gibi sat', m.raw, raw, 0, 0, [], false)];
+    const t = npcTwin(rows[0]);
+    if (t) rows.push({ ...t, label: "NPC'ye sat" });
+    const best = rows.reduce((b, r) => (r.total != null && (!b || r.total > b.total) ? r : b), null) || rows[0];
+    const chosen = rows.find((r) => r.label === mineRouteView[m.id]) || best;
+    return { raw, ench: 0, whole: 0, rawLeft: 0, rows, best, chosen, has: raw > 0 };
   }
   const ratio = enchRatio(m);
   const whole = ench + Math.floor(raw / ratio);
@@ -1597,7 +1614,8 @@ function mineCalc(m) {
   const rawSale = marketSell(m.raw).net;
   // Raw that doesn't make a full Enchanted is kept on every route but "sell raw" (counted as 0).
   const rows = metalRoutes(m, whole).map((r) => {
-    if (r.product === m.raw) return { ...r, n: r.n + rawLeft, total: r.total == null || rawSale == null ? r.total : r.total + rawSale * rawLeft };
+    const rs = r.npc ? npcUnit(m.raw) : rawSale;
+    if (r.product === m.raw) return { ...r, n: r.n + rawLeft, total: r.total == null || rs == null ? r.total : r.total + rs * rawLeft };
     return r;
   });
   const best = rows.reduce((b, r) => (r.total != null && (r.n > 0 || r.product === m.ench) && (!b || r.total > b.total) ? r : b), null);
@@ -1781,10 +1799,9 @@ function mineSection(m) {
     }).join('') : '';
     const ex = r.crafts != null ? '' : (r.extras || []).filter((e) => e.count > 0)
       .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
-    // NPC pays more than the Bazaar (Mito, 2026-12-03): sold to the NPC on this route.
-    const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${r.npc && r.product !== 'PERFECT_PLATE' ? ' <span class="tag pos">NPC\'ye sat</span>' : thinTag(r.product)}`
+    const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${r.npc ? '' : thinTag(r.product)}`
       + (r.per ? ` <span class="muted small">(${r.per} Enchanted/adet)</span>` : '')
-      + (r.npc && r.product !== 'PERFECT_PLATE' ? `<br><span class="muted small">NPC ${coins(r.unit)}/adet (vergisiz), Bazaar ${r.marketNet == null ? 'fiyatı yok' : `${coins(r.marketNet)}/adet`}</span>` : '')
+      + (r.npc ? `<br><span class="muted small">NPC ${coins(r.unit)}/adet, vergisiz</span>` : '')
       + (r.recipe ? `<br><span class="muted small">Tarif: ${esc(r.recipe)}</span>` : '')
       + (r.leftover > 0.001 ? `<br><span class="muted small">+ ${fmtAmt(r.leftover, 1)} Enchanted artar, sende kalır</span>` : '')
       + (c.rawLeft > 0 && r.product !== m.raw ? `<br><span class="muted small">+ ${fmtAmt(c.rawLeft)} ham artar, sende kalır</span>` : '')
@@ -1801,7 +1818,7 @@ function mineSection(m) {
       <td class="num">${coins(r.gross)}</td>
       <td class="num${r === c.best ? ' best' : ''}">${coins(r.total)}</td>
       <td class="num">${ench > 0 && r.total != null ? coins(r.total / ench) : '—'}</td>
-      <td class="num ${dcls}">${(r.product === m.ench && !m.crafts) || (m.noSell && r === c.best) ? '—' : coins(diff)}</td>
+      <td class="num ${dcls}">${(r.product === m.ench && !m.crafts && !r.npc) || (m.noSell && r === c.best) ? '—' : coins(diff)}</td>
       <td class="num">${r.slotSec ? duration(r.wallSec) : '—'}</td>
       <td class="num ${hcls ?? dcls}">${coins(perHour)}</td>
       <td class="num">${r.demand == null ? '—' : `${coins(r.demand)}/hf`}</td>
@@ -1952,7 +1969,7 @@ async function renderMine() {
   renderForging();
   renderMineTotal();
   $('#metalNote').textContent = 'Tarifler NotEnoughUpdates verisinden: anahtar, Refined ve Glacite Amalgamation doğrudan Enchanted malzemeden, Plate ise Refined + Glacite Amalgamation ile forgelanır. Ek malzemeler (Bejeweled Handle, Glacite Amalgamation, Fine gemler…) satın alınmış sayılır. '
-    + `Bazaar satışından %${S.bzTax} vergi düşüldü (ayarlardan değişir). ${S.scNpc ? 'NPC daha çok veriyorsa o yolda NPC\'ye satış sayılır (vergisiz, \'NPC\'ye sat\' etiketi). ' : ''}Bir sonraki ürüne yetmeyen miktar satılmaz, sende kalır (toplama katılmaz). `
+    + `Bazaar satışından %${S.bzTax} vergi düşüldü (ayarlardan değişir). ${S.scNpc ? 'NPC\'nin aldığı her ürünün bir de \'NPC\'ye sat\' satırı var (vergisiz), diğer yollar gibi karşılaştırılır. ' : ''}Bir sonraki ürüne yetmeyen miktar satılmaz, sende kalır (toplama katılmaz). `
     + 'Plate süresine önce Refined forgeları, sonra Plate forgeları dahildir.';
 }
 
