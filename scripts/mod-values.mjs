@@ -1,6 +1,6 @@
 // Writes mod-values.json for the Mining-Profit-Calc Minecraft mod: what one unit of an item
 // is worth, worked out the same way as the site's Mining tab with the site's default settings
-// (sell offer, instant buy, 1.25% Bazaar tax, NPC price when it pays more for gemstones).
+// (sell offer, instant buy, 1.25% Bazaar tax, NPC price on every sale when it pays more).
 // KEEP IN SYNC with MINE / metalRoutes / gemPlan in js/app.js: when the site's mining rules
 // change, change this file in the same PR so the mod values items the same way.
 // Usage: node scripts/mod-values.mjs <dataDir>
@@ -29,7 +29,7 @@ function ahFee(price) {
   return price * (listing + claim);
 }
 // Sell offer: undercut the lowest sell order by 0.1 (site default).
-function marketSell(id) {
+function marketSellRaw(id) {
   const b = market.bz[id];
   if (b) {
     const unit = b[0] != null ? b[0] - 0.1 : b[1];
@@ -46,12 +46,14 @@ function marketBuy(id) {
   if (a) return a[0];
   return isFreeCrystal(id) ? 0 : null;
 }
-// Like the site's bestSale with "NPC" on: the NPC price when it pays more.
-function bestSale(id) {
-  const m = marketSell(id);
+// Like the site's marketSell with 'NPC'ye satmayı da hesaba kat' on (default): the NPC price when it
+// pays more (untaxed). Used for every sale, so every route compares the NPC too (Mito, 2026-12-03).
+function marketSell(id) {
+  const m = marketSellRaw(id);
   const npc = npcData.npc[id] ?? null;
   return npc != null && (m == null || npc > m) ? npc : m;
 }
+const bestSale = marketSell;
 
 // Same list as MINE in js/app.js.
 const MINE = [
