@@ -184,3 +184,7 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 .allow-item { align-items: flex-start; padding: 4px 6px; border-radius: 6px; font-size: 13px; color: var(--text-primary); }
 .allow-item.on { background: var(--surface-2); }
 .allow-item input { margin-top: 3px; }
+
+/* Mineshaft tab */
+.shaft-group td { font-weight: 600; padding-top: 12px; }
+#shaftTable select { min-width: 110px; }

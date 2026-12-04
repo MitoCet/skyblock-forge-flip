@@ -36,6 +36,7 @@ const DEFAULTS = {
   forgePlan: { count: null, pick: {}, savedAt: 0 }, // Forge planı: slot count (null = free slots), slot index -> item id ('' = empty); missing = suggestion
   petSkill: 'all', petRarity: 'top', petPick: {}, // petRarity: 'top' | 'best' | tier; petPick: per-pet override
    petSort: 'xp', petHideThin: false, petHideLoss: false, // Pet leveling tab
+  shaftMin: {}, // Mineshaft tab: least Lapis corpses per mineshaft code (missing or -1 = not worth it)
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
 let S = load();
@@ -65,7 +66,7 @@ function effective() {
 // The open tab lives in the URL hash (#mine), so a refresh or a shared link opens the same tab.
 // Scroll position, search boxes, open rows and the open detail window are kept in sessionStorage:
 // they come back on refresh but a new visit starts clean.
-const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'settings'];
+const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'settings'];
 const SEARCHES = ['search', 'npcSearch', 'craftSearch', 'scSearch'];
 let V = { scroll: {}, search: {}, craftOpen: null, scOpen: null, detail: null };
 try { V = { ...V, ...JSON.parse(sessionStorage.getItem('forgeflip-view') || '{}') }; } catch { /* blocked */ }
@@ -103,6 +104,93 @@ function duration(sec) {
   return `${m}dk`;
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- Mineshaft: worth mining? ----------
+// Every Glacite Mineshaft on the wiki (hypixelskyblock.minecraft.wiki/w/Glacite_Mineshafts): the code
+// the scoreboard shows inside it, name, group, and whether it holds a Gemstone Crystal. Mito sets per
+// mineshaft the least Lapis corpses that make it worth mining (default: never, Mito 2026-12-04); the mod
+// reads the type and the Lapis corpses on entering and says "Kazmaya değer / değmez".
+const SHAFTS = [
+  ['TITA_1', 'Titanium', 'Dwarven metal'], ['TUNG_1', 'Tungsten', 'Dwarven metal'], ['UMBE_1', 'Umber', 'Dwarven metal'],
+  ['JADE_1', 'Jade', 'Gemstone'], ['AMBE_1', 'Amber', 'Gemstone'], ['TOPA_1', 'Topaz', 'Gemstone'],
+  ['SAPP_1', 'Sapphire', 'Gemstone'], ['AMET_1', 'Amethyst', 'Gemstone'],
+  ['JASP_1', 'Jasper', 'Gemstone'], ['JASP_C', 'Jasper Crystal', 'Gemstone', true],
+  ['RUBY_1', 'Ruby 1', 'Gemstone'], ['RUBY_2', 'Ruby 2', 'Gemstone'], ['RUBY_C', 'Ruby Crystal', 'Gemstone', true],
+  ['OPAL_1', 'Opal', 'Gemstone'], ['OPAL_C', 'Opal Crystal', 'Gemstone', true],
+  ['ONYX_1', 'Onyx 1', 'Gemstone'], ['ONYX_2', 'Onyx 2', 'Gemstone'], ['ONYX_C', 'Onyx Crystal', 'Gemstone', true],
+  ['PERI_1', 'Peridot 1', 'Gemstone'], ['PERI_2', 'Peridot 2', 'Gemstone'], ['PERI_C', 'Peridot Crystal', 'Gemstone', true],
+  ['CITR_1', 'Citrine 1', 'Gemstone'], ['CITR_2', 'Citrine 2', 'Gemstone'], ['CITR_C', 'Citrine Crystal', 'Gemstone', true],
+  ['AQUA_1', 'Aquamarine 1', 'Gemstone'], ['AQUA_2', 'Aquamarine 2', 'Gemstone'], ['AQUA_C', 'Aquamarine Crystal', 'Gemstone', true],
+  ['FAIR_1', 'Vanguard', 'Diğer'], ['LITT_L', "Littlefoot's Den", 'Diğer'],
+];
+const SHAFT_NEVER = -1;
+const MOD_PORT = 47231; // same as MineshaftServer.PORT in the mod
+const shaftMin = (code) => (Number.isInteger(S.shaftMin?.[code]) ? S.shaftMin[code] : SHAFT_NEVER);
+const shaftOptions = (v) => [[SHAFT_NEVER, 'Değmez'], [0, 'En az 0'], [1, 'En az 1'], [2, 'En az 2'], [3, 'En az 3'], [4, 'En az 4']]
+  .map(([n, t]) => `<option value="${n}"${n === v ? ' selected' : ''}>${t}</option>`).join('');
+
+function renderShaft() {
+  const t = $('#shaftTable');
+  if (!t) return;
+  let group = '', rows = '';
+  for (const [code, name, g, crystal] of SHAFTS) {
+    if (g !== group) { group = g; rows += `<tr class="shaft-group"><td colspan="4">${esc(g)}</td></tr>`; }
+    const v = shaftMin(code);
+    rows += `<tr${v === SHAFT_NEVER ? ' class="muted"' : ''}><td>${esc(name)}</td><td class="small">${code}</td><td>${crystal ? '✔' : '—'}</td>`
+      + `<td><select data-shaft="${code}">${shaftOptions(v)}</select></td></tr>`;
+  }
+  const set = SHAFTS.filter(([c]) => shaftMin(c) !== SHAFT_NEVER).length;
+  t.innerHTML = `<thead><tr><th>Mineshaft</th><th>Kod</th><th>Gemstone Crystal</th><th>En az Lapis corpse</th></tr></thead><tbody>${rows}</tbody>`
+    + `<tfoot><tr><td colspan="4" class="muted small">${set} / ${SHAFTS.length} mineshaft kazmaya değer olarak ayarlı.</td></tr></tfoot>`;
+}
+
+// What the mod reads (Mineshaft.parse): a header line, then CODE=n (-1 = never).
+const shaftText = () => ['MPC-MINESHAFT 1', ...SHAFTS.map(([c]) => `${c}=${shaftMin(c)}`)].join('\n');
+
+function shaftEvents() {
+  const status = (html) => { $('#shaftStatus').innerHTML = html; };
+  $('#tab-shaft').addEventListener('change', (ev) => {
+    const el = ev.target;
+    if (el.dataset.shaft) {
+      S.shaftMin = { ...S.shaftMin, [el.dataset.shaft]: Number(el.value) };
+    } else if (el.id === 'shaftAll') {
+      if (el.value === '') return;
+      const n = Number(el.value);
+      S.shaftMin = Object.fromEntries(SHAFTS.map(([c]) => [c, n]));
+      el.value = '';
+    } else return;
+    save(); renderShaft();
+    status('<span class="muted">Değişti; moda geçmesi için Moda gönder\'e bas.</span>');
+  });
+  $('#shaftReset').addEventListener('click', () => {
+    S.shaftMin = {}; save(); renderShaft();
+    status('<span class="muted">Hepsi Değmez yapıldı; moda geçmesi için Moda gönder\'e bas.</span>');
+  });
+  $('#shaftCopy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(shaftText());
+      status('<b class="pos">✓ Kopyalandı.</b> Oyunda <b>/kazanc mineshaft yukle</b> yaz.');
+    } catch {
+      status('Panoya kopyalanamadı (tarayıcı izin vermedi). Sayfayı yenileyip tekrar dene.');
+    }
+  });
+  $('#shaftSend').addEventListener('click', async () => {
+    status('<span class="muted">Gönderiliyor…</span>');
+    try {
+      // text/plain keeps it a simple request (no preflight); the mod answers only this site.
+      const res = await fetch(`http://127.0.0.1:${MOD_PORT}/mineshaft`, {
+        method: 'POST', body: shaftText(), headers: { 'Content-Type': 'text/plain' }, signal: AbortSignal.timeout(4000),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text);
+      status('<b class="pos">✓ Moda gönderildi.</b> Oyunda sohbette \'Mineshaft ayarı siteden geldi\' yazar.');
+    } catch (e) {
+      status(`<b class="neg">Moda ulaşılamadı.</b> Oyun açık mı, mod güncel mi (Mineshaft özelliği olan sürüm)? Olmazsa <b>Mod için kopyala</b> + oyunda <b>/kazanc mineshaft yukle</b>.${e?.message && !/fetch|abort|timed? ?out|NetworkError/i.test(e.message) ? ` <span class="muted">(${esc(e.message)})</span>` : ''}`);
+    }
+  });
+  renderShaft();
+}
+
 const safeName = (id) => id.replace(/[^A-Za-z0-9_-]/g, '-');
 
 // ---------- data ----------
@@ -3369,6 +3457,7 @@ function showTab(name, { render = true } = {}) {
     if (name === 'mine') renderMine();
     if (name === 'plan') renderPlanTab();
     if (name === 'pets') renderPets();
+    if (name === 'shaft') renderShaft();
   }
 }
 
@@ -3470,6 +3559,7 @@ function wire() {
   document.querySelectorAll('.sack-btn').forEach((b) => b.addEventListener('click', fetchSacks));
   $('#minePlan').addEventListener('click', planClick);
   planPickEvents();
+  shaftEvents();
   planAllowEvents();
   $('#mineForge').addEventListener('change', (ev) => { if (ev.target.id === 'forgeNotify') setForgeNotify(ev.target.checked); });
   // Checked every 20 s; the "Kalan" column is refreshed with it.
@@ -3566,3 +3656,4 @@ async function main() {
   if (V.detail && recipes.some((r) => r.id === V.detail)) openDetail(V.detail);
 }
 main();
+
