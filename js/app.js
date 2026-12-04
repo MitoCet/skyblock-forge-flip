@@ -106,19 +106,18 @@ function duration(sec) {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- Mineshaft: worth mining? ----------
-// Every Glacite Mineshaft type on the wiki (hypixelskyblock.minecraft.wiki/w/Glacite_Mineshafts): key (the
+// Every gemstone Glacite Mineshaft type on the wiki (only gemstones, Mito 2026-12-04; metal, Vanguard
+// and Littlefoot's Den shafts are never worth it to the mod) (hypixelskyblock.minecraft.wiki/w/Glacite_Mineshafts): key (the
 // first part of the scoreboard code), name, group, and the variant codes it covers. Mito sets per type
 // (not per variant, Mito 2026-12-04) the least Lapis corpses that make it worth mining (default: never);
 // the mod reads the code and the Lapis corpses on entering and says "Kazmaya değer / değmez".
 const SHAFTS = [
-  ['TITA', 'Titanium', 'Dwarven metal', 'TITA_1'], ['TUNG', 'Tungsten', 'Dwarven metal', 'TUNG_1'], ['UMBE', 'Umber', 'Dwarven metal', 'UMBE_1'],
   ['JADE', 'Jade', 'Gemstone', 'JADE_1'], ['AMBE', 'Amber', 'Gemstone', 'AMBE_1'], ['TOPA', 'Topaz', 'Gemstone', 'TOPA_1'],
   ['SAPP', 'Sapphire', 'Gemstone', 'SAPP_1'], ['AMET', 'Amethyst', 'Gemstone', 'AMET_1'],
   ['JASP', 'Jasper', 'Gemstone', 'JASP_1, JASP_C (Crystal)'], ['RUBY', 'Ruby', 'Gemstone', 'RUBY_1, RUBY_2, RUBY_C (Crystal)'],
   ['OPAL', 'Opal', 'Gemstone', 'OPAL_1, OPAL_C (Crystal)'], ['ONYX', 'Onyx', 'Gemstone', 'ONYX_1, ONYX_2, ONYX_C (Crystal)'],
   ['PERI', 'Peridot', 'Gemstone', 'PERI_1, PERI_2, PERI_C (Crystal)'], ['CITR', 'Citrine', 'Gemstone', 'CITR_1, CITR_2, CITR_C (Crystal)'],
   ['AQUA', 'Aquamarine', 'Gemstone', 'AQUA_1, AQUA_2, AQUA_C (Crystal)'],
-  ['FAIR', 'Vanguard', 'Diğer', 'FAIR_1'], ['LITT', "Littlefoot's Den", 'Diğer', 'LITT_L'],
 ];
 const SHAFT_NEVER = -1;
 const MOD_PORT = 47231; // same as MineshaftServer.PORT in the mod
@@ -129,16 +128,15 @@ const shaftOptions = (v) => [[SHAFT_NEVER, 'Değmez'], [0, 'En az 0'], [1, 'En a
 function renderShaft() {
   const t = $('#shaftTable');
   if (!t) return;
-  let group = '', rows = '';
-  for (const [code, name, g, variants] of SHAFTS) {
-    if (g !== group) { group = g; rows += `<tr class="shaft-group"><td colspan="3">${esc(g)}</td></tr>`; }
+  let rows = '';
+  for (const [code, name, , variants] of SHAFTS) {
     const v = shaftMin(code);
     rows += `<tr${v === SHAFT_NEVER ? ' class="muted"' : ''}><td>${esc(name)}</td><td class="small muted">${esc(variants)}</td>`
       + `<td><select data-shaft="${code}">${shaftOptions(v)}</select></td></tr>`;
   }
   const set = SHAFTS.filter(([c]) => shaftMin(c) !== SHAFT_NEVER).length;
-  t.innerHTML = `<thead><tr><th>Tür</th><th>Mineshaft'ler (oyundaki kod)</th><th>En az Lapis corpse</th></tr></thead><tbody>${rows}</tbody>`
-    + `<tfoot><tr><td colspan="3" class="muted small">${set} / ${SHAFTS.length} tür kazmaya değer olarak ayarlı.</td></tr></tfoot>`;
+  t.innerHTML = `<thead><tr><th>Gemstone</th><th>Mineshaft'ler (oyundaki kod)</th><th>En az Lapis corpse</th></tr></thead><tbody>${rows}</tbody>`
+    + `<tfoot><tr><td colspan="3" class="muted small">${set} / ${SHAFTS.length} gemstone kazmaya değer olarak ayarlı.</td></tr></tfoot>`;
 }
 
 // What the mod reads (Mineshaft.parse): a header line, then TYPE=n (-1 = never); RUBY covers RUBY_1/_2/_C.
