@@ -106,22 +106,19 @@ function duration(sec) {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- Mineshaft: worth mining? ----------
-// Every Glacite Mineshaft on the wiki (hypixelskyblock.minecraft.wiki/w/Glacite_Mineshafts): the code
-// the scoreboard shows inside it, name, group, and whether it holds a Gemstone Crystal. Mito sets per
-// mineshaft the least Lapis corpses that make it worth mining (default: never, Mito 2026-12-04); the mod
-// reads the type and the Lapis corpses on entering and says "Kazmaya değer / değmez".
+// Every Glacite Mineshaft type on the wiki (hypixelskyblock.minecraft.wiki/w/Glacite_Mineshafts): key (the
+// first part of the scoreboard code), name, group, and the variant codes it covers. Mito sets per type
+// (not per variant, Mito 2026-12-04) the least Lapis corpses that make it worth mining (default: never);
+// the mod reads the code and the Lapis corpses on entering and says "Kazmaya değer / değmez".
 const SHAFTS = [
-  ['TITA_1', 'Titanium', 'Dwarven metal'], ['TUNG_1', 'Tungsten', 'Dwarven metal'], ['UMBE_1', 'Umber', 'Dwarven metal'],
-  ['JADE_1', 'Jade', 'Gemstone'], ['AMBE_1', 'Amber', 'Gemstone'], ['TOPA_1', 'Topaz', 'Gemstone'],
-  ['SAPP_1', 'Sapphire', 'Gemstone'], ['AMET_1', 'Amethyst', 'Gemstone'],
-  ['JASP_1', 'Jasper', 'Gemstone'], ['JASP_C', 'Jasper Crystal', 'Gemstone', true],
-  ['RUBY_1', 'Ruby 1', 'Gemstone'], ['RUBY_2', 'Ruby 2', 'Gemstone'], ['RUBY_C', 'Ruby Crystal', 'Gemstone', true],
-  ['OPAL_1', 'Opal', 'Gemstone'], ['OPAL_C', 'Opal Crystal', 'Gemstone', true],
-  ['ONYX_1', 'Onyx 1', 'Gemstone'], ['ONYX_2', 'Onyx 2', 'Gemstone'], ['ONYX_C', 'Onyx Crystal', 'Gemstone', true],
-  ['PERI_1', 'Peridot 1', 'Gemstone'], ['PERI_2', 'Peridot 2', 'Gemstone'], ['PERI_C', 'Peridot Crystal', 'Gemstone', true],
-  ['CITR_1', 'Citrine 1', 'Gemstone'], ['CITR_2', 'Citrine 2', 'Gemstone'], ['CITR_C', 'Citrine Crystal', 'Gemstone', true],
-  ['AQUA_1', 'Aquamarine 1', 'Gemstone'], ['AQUA_2', 'Aquamarine 2', 'Gemstone'], ['AQUA_C', 'Aquamarine Crystal', 'Gemstone', true],
-  ['FAIR_1', 'Vanguard', 'Diğer'], ['LITT_L', "Littlefoot's Den", 'Diğer'],
+  ['TITA', 'Titanium', 'Dwarven metal', 'TITA_1'], ['TUNG', 'Tungsten', 'Dwarven metal', 'TUNG_1'], ['UMBE', 'Umber', 'Dwarven metal', 'UMBE_1'],
+  ['JADE', 'Jade', 'Gemstone', 'JADE_1'], ['AMBE', 'Amber', 'Gemstone', 'AMBE_1'], ['TOPA', 'Topaz', 'Gemstone', 'TOPA_1'],
+  ['SAPP', 'Sapphire', 'Gemstone', 'SAPP_1'], ['AMET', 'Amethyst', 'Gemstone', 'AMET_1'],
+  ['JASP', 'Jasper', 'Gemstone', 'JASP_1, JASP_C (Crystal)'], ['RUBY', 'Ruby', 'Gemstone', 'RUBY_1, RUBY_2, RUBY_C (Crystal)'],
+  ['OPAL', 'Opal', 'Gemstone', 'OPAL_1, OPAL_C (Crystal)'], ['ONYX', 'Onyx', 'Gemstone', 'ONYX_1, ONYX_2, ONYX_C (Crystal)'],
+  ['PERI', 'Peridot', 'Gemstone', 'PERI_1, PERI_2, PERI_C (Crystal)'], ['CITR', 'Citrine', 'Gemstone', 'CITR_1, CITR_2, CITR_C (Crystal)'],
+  ['AQUA', 'Aquamarine', 'Gemstone', 'AQUA_1, AQUA_2, AQUA_C (Crystal)'],
+  ['FAIR', 'Vanguard', 'Diğer', 'FAIR_1'], ['LITT', "Littlefoot's Den", 'Diğer', 'LITT_L'],
 ];
 const SHAFT_NEVER = -1;
 const MOD_PORT = 47231; // same as MineshaftServer.PORT in the mod
@@ -133,18 +130,18 @@ function renderShaft() {
   const t = $('#shaftTable');
   if (!t) return;
   let group = '', rows = '';
-  for (const [code, name, g, crystal] of SHAFTS) {
-    if (g !== group) { group = g; rows += `<tr class="shaft-group"><td colspan="4">${esc(g)}</td></tr>`; }
+  for (const [code, name, g, variants] of SHAFTS) {
+    if (g !== group) { group = g; rows += `<tr class="shaft-group"><td colspan="3">${esc(g)}</td></tr>`; }
     const v = shaftMin(code);
-    rows += `<tr${v === SHAFT_NEVER ? ' class="muted"' : ''}><td>${esc(name)}</td><td class="small">${code}</td><td>${crystal ? '✔' : '—'}</td>`
+    rows += `<tr${v === SHAFT_NEVER ? ' class="muted"' : ''}><td>${esc(name)}</td><td class="small muted">${esc(variants)}</td>`
       + `<td><select data-shaft="${code}">${shaftOptions(v)}</select></td></tr>`;
   }
   const set = SHAFTS.filter(([c]) => shaftMin(c) !== SHAFT_NEVER).length;
-  t.innerHTML = `<thead><tr><th>Mineshaft</th><th>Kod</th><th>Gemstone Crystal</th><th>En az Lapis corpse</th></tr></thead><tbody>${rows}</tbody>`
-    + `<tfoot><tr><td colspan="4" class="muted small">${set} / ${SHAFTS.length} mineshaft kazmaya değer olarak ayarlı.</td></tr></tfoot>`;
+  t.innerHTML = `<thead><tr><th>Tür</th><th>Mineshaft'ler (oyundaki kod)</th><th>En az Lapis corpse</th></tr></thead><tbody>${rows}</tbody>`
+    + `<tfoot><tr><td colspan="3" class="muted small">${set} / ${SHAFTS.length} tür kazmaya değer olarak ayarlı.</td></tr></tfoot>`;
 }
 
-// What the mod reads (Mineshaft.parse): a header line, then CODE=n (-1 = never).
+// What the mod reads (Mineshaft.parse): a header line, then TYPE=n (-1 = never); RUBY covers RUBY_1/_2/_C.
 const shaftText = () => ['MPC-MINESHAFT 1', ...SHAFTS.map(([c]) => `${c}=${shaftMin(c)}`)].join('\n');
 
 function shaftEvents() {
