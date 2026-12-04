@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261116a">
+  <link rel="stylesheet" href="css/style.css?v=20261205a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261204c" defer></script>
+  <script src="js/app.js?v=20261205c" defer></script>
 </head>
 <body>
   <header class="top">
@@ -26,6 +26,7 @@
     <button class="tab" data-tab="mine">Mining kârları</button>
     <button class="tab" data-tab="plan">Forge planı</button>
     <button class="tab" data-tab="pets">Pet leveling</button>
+    <button class="tab" data-tab="shaft">Mineshaft</button>
     <button class="tab" data-tab="settings">Profil ve ayarlar</button>
   </nav>
 
@@ -452,6 +453,32 @@
         <label class="check"><input type="checkbox" data-setting="petHideLoss"> Zarardakileri gizle</label>
       </div>
       <div id="petList"><div class="empty">Yükleniyor…</div></div>
+    </section>
+
+    <section id="tab-shaft" class="panel">
+      <div class="card">
+        <h3>Mineshaft: kazmaya değer mi?</h3>
+        <p class="muted small">Oyunda çıkabilen bütün gemstone Glacite Mineshaft'leri (wiki: 12 gemstone). Ayar gemstone'a göre: Ruby 1, Ruby 2 ve Ruby Crystal aynı ayarı kullanır. Her gemstone için en az kaç Lapis corpse varsa kazmaya değer, seç; varsayılan hepsi <b>Değmez</b>; Tungsten, Umber, Titanium, Vanguard ve Littlefoot's Den mineshaft'leri hep değmez sayılır. Sonra <b>Moda gönder</b>'e bas: oyun açıksa mod yeni değerleri hemen alır. Mod her mineshaft'e girişte türüne ve tab listesindeki Lapis corpse sayısına bakıp sohbete 'Kazmaya değer, 2 Lapis corpse' ya da 'Kazmaya değmez' yazar.</p>
+        <div class="controls">
+          <label>Hepsini ayarla
+            <select id="shaftAll">
+              <option value="">—</option>
+              <option value="-1">Değmez</option>
+              <option value="0">En az 0</option>
+              <option value="1">En az 1</option>
+              <option value="2">En az 2</option>
+              <option value="3">En az 3</option>
+              <option value="4">En az 4</option>
+            </select>
+          </label>
+          <button id="shaftReset" type="button">Hepsini sıfırla</button>
+          <button id="shaftSend" class="primary" type="button">Moda gönder</button>
+          <button id="shaftCopy" type="button">📋 Mod için kopyala</button>
+        </div>
+        <p id="shaftStatus" class="small"></p>
+        <div class="table-wrap"><table id="shaftTable"></table></div>
+        <p class="muted small">Moda gönder çalışmazsa (oyun kapalı ya da tarayıcı izin vermedi): <b>Mod için kopyala</b>'ya bas, oyunda <b>/kazanc mineshaft yukle</b> yaz. Mod sadece bu bilgisayardan (127.0.0.1) ve sadece bu siteden gelen ayarı alır.</p>
+      </div>
     </section>
 
     <section id="tab-settings" class="panel">
