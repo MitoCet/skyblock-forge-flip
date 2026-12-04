@@ -242,6 +242,21 @@ for (const t of gemTypes) {
   put(`FLAWLESS_${t}_GEM`, flawless, fam, 'sell');
 }
 
+// For the mod's Gemstones Sack guide (what to craft up to and where to sell, like the site's
+// 'Elimdeki gemstone'lar'): per gem type, the net sale of one Fine and one Flawless, and whether
+// the NPC pays more than the Bazaar.
+const gems = {};
+for (const t of gemTypes) {
+  const g = {};
+  for (const tier of ['FINE', 'FLAWLESS']) {
+    const id = `${tier}_${t}_GEM`, m = marketSell(id), n = npcSell(id);
+    const npc = n != null && (m == null || n > m);
+    const v = npc ? n : m;
+    if (v != null && Number.isFinite(v)) g[tier.toLowerCase()] = { v: Math.round(v * 100) / 100, ...(npc ? { npc: true } : {}) };
+  }
+  if (Object.keys(g).length) gems[t] = g;
+}
+
 // Everything else (corpse loot such as keys, enchanted books, dyes…): sold as it is.
 for (const id of new Set([...Object.keys(market.bz), ...Object.keys(market.ah)])) {
   if (!items[id]) put(id, bestSale(id)); // NPC when it pays more
@@ -250,5 +265,5 @@ for (const id of new Set([...Object.keys(market.bz), ...Object.keys(market.ah)])
 const names = { ...recipeNames, ...npcData.names };
 for (const [id, it] of Object.entries(items)) if (names[id]) it.name = names[id];
 
-fs.writeFileSync(path.join(dataDir, 'mod-values.json'), JSON.stringify({ ts: market.ts, items }));
+fs.writeFileSync(path.join(dataDir, 'mod-values.json'), JSON.stringify({ ts: market.ts, items, gems }));
 console.log(`mod-values.json: ${Object.keys(items).length} items`);
