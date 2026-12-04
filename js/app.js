@@ -2018,11 +2018,15 @@ function perfectRoute(label, product, inputs, stages) {
 // the Minecraft mod (/kazanc forge yukle reads it from the clipboard).
 const PLAN_PREFIX = 'MPC-PLAN1 ';
 // Ticked by default in "Önerilecek itemler": Tungsten/Umber Plate, Perfect Plate, Refined Tungsten/Umber (Mito, 2026-11-14),
-// Tungsten/Umber Key and Skeleton Key (Mito, 2026-11-15).
-const PLAN_FIRST = ['TUNGSTEN_PLATE', 'UMBER_PLATE', 'PERFECT_PLATE', 'REFINED_TUNGSTEN', 'REFINED_UMBER', 'TUNGSTEN_KEY', 'UMBER_KEY', 'SKELETON_KEY'];
-// The keys joined the defaults later: tick them once in a list saved before that.
+// Tungsten/Umber Key and Skeleton Key (Mito, 2026-11-15), Refined Diamond/Mithril/Titanium (Mito, 2026-12-04).
+// Ticked items are suggested by profit per hour (see forgePlan).
+const PLAN_REFINED_MORE = ['REFINED_DIAMOND', 'REFINED_MITHRIL', 'REFINED_TITANIUM'];
+const PLAN_FIRST = ['TUNGSTEN_PLATE', 'UMBER_PLATE', 'PERFECT_PLATE', 'REFINED_TUNGSTEN', 'REFINED_UMBER', 'TUNGSTEN_KEY', 'UMBER_KEY', 'SKELETON_KEY', ...PLAN_REFINED_MORE];
+// The keys and the other Refined items joined the defaults later: tick them once in a list saved before that.
 if (S.planAllow && !S.planKeysAdded) S.planAllow = [...new Set([...S.planAllow, 'TUNGSTEN_KEY', 'UMBER_KEY', 'SKELETON_KEY'])];
 S.planKeysAdded = true;
+if (S.planAllow && !S.planRefinedAdded) S.planAllow = [...new Set([...S.planAllow, ...PLAN_REFINED_MORE])];
+S.planRefinedAdded = true;
 // Tungsten/Umber: the suggestion follows the route that pays the most per Enchanted (Mito, 2026-11-15:
 // Anahtar, Refined, Plate or Perfect Plate, also when what is held doesn't make a whole Plate yet, since
 // more is mined): key → key; Refined → Refined; Plate → Plate when the Refined is held, else Refined;
