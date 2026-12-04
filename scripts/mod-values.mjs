@@ -233,7 +233,8 @@ for (const t of gemTypes) {
   const fine = bestSale(`FINE_${t}_GEM`), flawless = bestSale(`FLAWLESS_${t}_GEM`);
   const perRough = Math.max(fine == null ? -Infinity : fine / 6400, flawless == null ? -Infinity : flawless / 512000);
   if (!Number.isFinite(perRough)) continue;
-  const route = flawless != null && (fine == null || flawless > fine * 80) ? 'flawless' : 'fine';
+  // Equal (e.g. both at NPC price): Flawless, like the site (Mito, 2026-12-04).
+  const route = flawless != null && (fine == null || flawless >= fine * 80 * (1 - 1e-9)) ? 'flawless' : 'fine';
   const fam = `GEM_${t}`;
   put(`ROUGH_${t}_GEM`, perRough, fam, route);
   put(`FLAWED_${t}_GEM`, perRough * 80, fam, route);

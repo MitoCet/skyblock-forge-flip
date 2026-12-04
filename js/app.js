@@ -1214,18 +1214,29 @@ function gemPlanTo(t, target) {
   const total = sell.reduce((a, n, i) => a + (skip[i] ? 0 : n * (v[i] ?? 0)), 0);
   return { held, sell, made, total, missing, target, skip };
 }
+// Coin amounts the same up to float rounding (equal NPC prices give an exact tie).
+const sameCoins = (a, b) => Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 1e-9;
 function gemPlan(t, target) {
   if (target !== 'best') return gemPlanTo(t, target);
   const fine = gemPlanTo(t, 'FINE'), flawless = gemPlanTo(t, 'FLAWLESS');
   if (!fine) return null;
-  return flawless.total > fine.total && !flawless.missing ? flawless : fine;
+  if (flawless.missing) return fine;
+  // On an exact tie Flawless is recommended (Mito, 2026-12-04), when at least one Flawless gets made.
+  if (sameCoins(flawless.total, fine.total)) return flawless.made[3] > 0 ? flawless : fine;
+  return flawless.total > fine.total ? flawless : fine;
 }
 const fmtN = (n) => n.toLocaleString('tr-TR');
 // Name of the tier the best plan goes to; without amounts, compare one Flawless with 80 Fine.
 // Fine or Flawless by price alone: one Flawless against the 80 Fine it is made from.
 function priceBestTier(t) {
   const fine = bestSale(`FINE_${t}_GEM`).net, flawless = bestSale(`FLAWLESS_${t}_GEM`).net;
-  return flawless != null && (fine == null || flawless > fine * 80) ? 'FLAWLESS' : 'FINE';
+  // Equal (e.g. both at NPC price): Flawless (Mito, 2026-12-04).
+  return flawless != null && (fine == null || flawless > fine * 80 || sameCoins(flawless, fine * 80)) ? 'FLAWLESS' : 'FINE';
+}
+// Flawless pays exactly as much as Fine.
+function gemTierTie(t) {
+  const fine = bestSale(`FINE_${t}_GEM`).net, flawless = bestSale(`FLAWLESS_${t}_GEM`).net;
+  return fine != null && flawless != null && sameCoins(flawless, fine * 80);
 }
 // When Flawless pays more per gem but the amounts don't reach one Flawless, both plans sell the same.
 function flawlessShort(t) {
@@ -1261,7 +1272,9 @@ function gemHoldHtml(t) {
     const gain = best.total - other.total;
     const short = flawlessShort(t);
     cmp = gain > 0 ? `<span class="pos">${tierLabel(other.target)} olarak satmaktan +${coins(gain)} daha kârlı</span>`
+      : short && gemTierTie(t) ? `<span class="muted">Fine ile Flawless aynı kazandırıyor; 1 Flawless için ${fmtN(short)} Fine daha gerekiyor, o yüzden Fine satılıyor.</span>`
       : short ? `<span class="muted">Fiyata göre Flawless daha kârlı ama 1 Flawless için ${fmtN(short)} Fine daha gerekiyor, o yüzden Fine satılıyor.</span>`
+      : best.target === 'FLAWLESS' && gemTierTie(t) ? `<span class="muted">Fine ile aynı kazanç; eşit olunca Flawless öneriliyor</span>`
       : `<span class="muted">${tierLabel(other.target)} ile aynı sonuç</span>`;
   } else if (p.total < best.total) {
     cmp = `<span class="neg">En kârlı seçeneğe (${tierLabel(best.target)}) göre ${coins(p.total - best.total)}</span>`;
@@ -1295,7 +1308,8 @@ function renderGemRank() {
     const tiers = GEM_TIERS.map(([k, label, eq]) => {
       const s = bestSale(`${k}_${t}_GEM`);
       return { label, id: `${k}_${t}_GEM`, per: s.net == null ? null : (s.net / eq) * 1000, where: s.where };
-    }).filter((x) => x.per != null).sort((a, b) => b.per - a.per);
+    // Ties: the higher tier first (Flawless before Fine, Mito 2026-12-04).
+    }).map((x, i) => ({ ...x, i })).filter((x) => x.per != null).sort((a, b) => (sameCoins(a.per, b.per) ? b.i - a.i : b.per - a.per));
     return { t, name: gemName(t), tiers, pick: tierLabel(priceBestTier(t)) };
   });
   const n = Math.max(0, ...rows.map((r) => r.tiers.length));
@@ -1312,7 +1326,7 @@ function renderGemRank() {
       <td id="gemRes-${t}">${gemHoldHtml(t)}</td></tr>`;
   };
   box.innerHTML = `<h3>Gemstone tier sıralaması</h3>
-    <p class="muted small">Her gemstone için hangi tierda satmanın en kârlı olduğu. Değerler 1000 ham (Rough) gem başına net coin: Bazaar vergisi düşüldü${S.scNpc ? ', NPC daha iyiyse o sayıldı' : ''}. Yeşil çerçeve Fine ile Flawless'tan daha kârlı olanı gösterir; Rough ve Flawed fiyatları büyük satışta tutmadığı için soluk.</p>
+    <p class="muted small">Her gemstone için hangi tierda satmanın en kârlı olduğu. Değerler 1000 ham (Rough) gem başına net coin: Bazaar vergisi düşüldü${S.scNpc ? ', NPC daha iyiyse o sayıldı' : ''}. Yeşil çerçeve Fine ile Flawless'tan daha kârlı olanı gösterir (eşitse Flawless); Rough ve Flawed fiyatları büyük satışta tutmadığı için soluk.</p>
     <div class="table-wrap"><table><thead><tr><th>Gemstone</th>${[...Array(n).keys()].map((i) => `<th>${i + 1}.</th>`).join('')}</tr></thead><tbody>
     ${rows.map((r) => `<tr><td>${esc(r.name)}</td>${r.tiers.map((x, i) => `<td class="${x.label === r.pick ? 'best' : x.label === 'Fine' || x.label === 'Flawless' ? '' : 'dim'}"><b>${x.label}</b>${x.where === 'npc' ? ' <span class="tag">NPC</span>' : thinTag(x.id)} <span class="muted small">${coins(x.per)}${i > 0 && r.tiers[0].per > 0 ? ` <span class="nowrap">(−%${((1 - x.per / r.tiers[0].per) * 100).toFixed(1)})</span>` : ''}</span></td>`).join('')}${'<td></td>'.repeat(n - r.tiers.length)}</tr>`).join('')}
     </tbody></table></div>
