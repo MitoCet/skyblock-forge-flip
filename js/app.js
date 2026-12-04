@@ -1244,15 +1244,18 @@ function flawlessShort(t) {
   if (!fine || priceBestTier(t) !== 'FLAWLESS' || fine.sell[2] >= PLAN_STEP[2]) return 0;
   return PLAN_STEP[2] - fine.sell[2];
 }
+// ' (NPC)' when that tier sells best to the NPC (Mito, 2026-12-04).
+const npcNote = (t, k) => (bestSale(`${k}_${t}_GEM`).where === 'npc' ? ' (NPC)' : '');
 function bestTierLabel(t) {
   const p = gemPlan(t, 'best');
-  if (p && flawlessShort(t)) return "Fine (Flawless'a yetmiyor)";
-  return tierLabel(p ? p.target : priceBestTier(t));
+  if (p && flawlessShort(t)) return `Fine (${npcNote(t, 'FINE') ? 'NPC, ' : ''}Flawless'a yetmiyor)`;
+  const k = p ? p.target : priceBestTier(t);
+  return tierLabel(k) + npcNote(t, k);
 }
 const bestOptionText = (t) => `En kârlı: ${bestTierLabel(t)}`;
-function gemPlanText(p) {
+function gemPlanText(p, t) {
   const crafts = PLAN_TIERS.map(([, label], i) => (p.made[i] ? `${fmtN(p.made[i])} ${label}` : null)).filter(Boolean);
-  const sells = PLAN_TIERS.map(([, label], i) => (p.sell[i] && !p.skip[i] ? `${fmtN(p.sell[i])} ${label}` : null)).filter(Boolean);
+  const sells = PLAN_TIERS.map(([k, label], i) => (p.sell[i] && !p.skip[i] ? `${fmtN(p.sell[i])} ${label}${npcNote(t, k)}` : null)).filter(Boolean);
   const skipped = PLAN_TIERS.map(([, label], i) => (p.sell[i] && p.skip[i] ? `${fmtN(p.sell[i])} ${label}` : null)).filter(Boolean);
   return (crafts.length ? `Craftla: ${crafts.join(', ')}. ` : '') + `Sat: ${sells.join(', ') || '—'}`
     + (skipped.length ? `. <span class="muted">Hesaba katılmadı: ${skipped.join(', ')}</span>` : '');
@@ -1280,7 +1283,7 @@ function gemHoldHtml(t) {
     cmp = `<span class="neg">En kârlı seçeneğe (${tierLabel(best.target)}) göre ${coins(p.total - best.total)}</span>`;
   }
   return `<b>${coins(p.total)}</b>${p.missing ? ' <span class="warn">bazı tierların fiyatı yok, 0 sayıldı</span>' : ''}
-    <div class="small">${gemPlanText(p)}</div>
+    <div class="small">${gemPlanText(p, t)}</div>
     <div class="small">${cmp}</div>`;
 }
 function gemHoldTotal(types) {
