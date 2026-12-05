@@ -2012,12 +2012,16 @@ function renderMineTotal() {
   const used = lines.filter((l) => inTotal(l.id));
   const sum = (k) => used.reduce((a, l) => a + (l[k] ?? 0), 0);
   const missing = used.some((l) => l.total == null);
-  // Sort by Kazanç (net) when asked (Mito): every row on its own, a held row too; rows without a price last.
+  // Sort by Kazanç (net) when asked (Mito): a material's held row stays right under it and the pair is
+  // ranked by their sum (held Titanium counts within Titanium); groups without a price go last.
   const sort = S.mineTotalSort;
-  const shown = sort === 'order' ? lines : lines.map((l, i) => ({ ...l, i })).sort((a, b) => {
+  const groups = [];
+  for (const l of lines) if (l.sub && groups.length) groups[groups.length - 1].rows.push(l); else groups.push({ rows: [l], i: groups.length });
+  for (const g of groups) g.total = g.rows.some((l) => l.total != null) ? g.rows.reduce((a, l) => a + (l.total ?? 0), 0) : null;
+  const shown = sort === 'order' ? lines : groups.sort((a, b) => {
     if (a.total == null || b.total == null) return (a.total == null) - (b.total == null) || a.i - b.i;
     return (sort === 'asc' ? a.total - b.total : b.total - a.total) || a.i - b.i;
-  });
+  }).flatMap((g) => g.rows);
   const st = (k, v, cls = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
   box.innerHTML = `<h3>Seçtiklerimin toplamı</h3>
     <div class="controls"><label>Sırala
@@ -2030,7 +2034,7 @@ function renderMineTotal() {
     ${shown.map((l) => {
       const d = l.total != null && l.best != null ? l.total - l.best : null;
       return `<tr${inTotal(l.id) ? '' : ' class="dim"'}><td><input type="checkbox" data-mine-total="${l.id}"${inTotal(l.id) ? ' checked' : ''} aria-label="${esc(l.name)} toplama kat"></td>
-      <td${l.sub && sort === 'order' ? ' class="sub"' : ''}>${esc(l.sub && sort !== 'order' ? l.name.replace(/^↳ /, '') : l.name)}</td><td class="small">${esc(l.what)}</td><td class="num">${coins(l.total)}</td>
+      <td${l.sub ? ' class="sub"' : ''}>${esc(l.name)}</td><td class="small">${esc(l.what)}</td><td class="num">${coins(l.total)}</td>
       <td class="num ${d != null && d < -0.5 ? 'neg' : ''}">${d == null || Math.abs(d) < 0.5 ? '—' : coins(d)}</td></tr>`;
     }).join('')}
     </tbody></table></div>
