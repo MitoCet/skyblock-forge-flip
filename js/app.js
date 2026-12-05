@@ -28,7 +28,7 @@ const DEFAULTS = {
   scCalcId: '', scCalcQty: 1, scCalcUnit: 'out', gemHold: {}, gemCountLow: false,
   metalOwnPlates: false, moltenForge: false, // moltenForge: Cole's perk is on (forge time −25%)
   refHold: {}, // held crafted/forged forms (Refined, Plate, key, Amalgamation…), shown apart from raw on the Mining cards
-  mine: null, mineInTotal: {}, mineView: 'all', mineTotalSort: 'order', // mine: { TUNGSTEN: { raw, ench }, … }; mineTotalSort: 'order' (as listed) | 'desc' | 'asc' by Kazanç (net)
+  mine: null, mineInTotal: {}, mineView: 'all', mineTotalSort: 'order', // mine: { TUNGSTEN: { raw, ench }, … }; mineTotalSort: 'order' (Varsayılan, as listed) | 'desc' | 'asc' by Kazanç (net)
   sackFetch: null, // { profile, sig, changedAt, items, fetchedAt }: the last pull from the sacks
   forging: null, // [{ id, slot, start }]: mining-route items in the forge at the last sack pull
   forgeAll: null, // every forge job at the last sack pull, for the "done" notifications
@@ -2022,7 +2022,7 @@ function renderMineTotal() {
   box.innerHTML = `<h3>Seçtiklerimin toplamı</h3>
     <div class="controls"><label>Sırala
       <select data-mine-sort>
-        <option value="order"${sort === 'order' ? ' selected' : ''}>Şu anki gibi</option>
+        <option value="order"${sort === 'order' ? ' selected' : ''}>Varsayılan</option>
         <option value="desc"${sort === 'desc' ? ' selected' : ''}>Kazanç: en çoktan en aza</option>
         <option value="asc"${sort === 'asc' ? ' selected' : ''}>Kazanç: en azdan en çoka</option>
       </select></label></div>
