@@ -28,7 +28,7 @@ const DEFAULTS = {
   scCalcId: '', scCalcQty: 1, scCalcUnit: 'out', gemHold: {}, gemCountLow: false,
   metalOwnPlates: false, moltenForge: false, // moltenForge: Cole's perk is on (forge time −25%)
   refHold: {}, // held crafted/forged forms (Refined, Plate, key, Amalgamation…), shown apart from raw on the Mining cards
-  mine: null, mineInTotal: {}, mineView: 'all', // mine: { TUNGSTEN: { raw, ench }, … }
+  mine: null, mineInTotal: {}, mineView: 'all', mineTotalSort: 'order', // mine: { TUNGSTEN: { raw, ench }, … }; mineTotalSort: 'order' (as listed) | 'desc' | 'asc' by Kazanç (net)
   sackFetch: null, // { profile, sig, changedAt, items, fetchedAt }: the last pull from the sacks
   forging: null, // [{ id, slot, start }]: mining-route items in the forge at the last sack pull
   forgeAll: null, // every forge job at the last sack pull, for the "done" notifications
@@ -2012,13 +2012,25 @@ function renderMineTotal() {
   const used = lines.filter((l) => inTotal(l.id));
   const sum = (k) => used.reduce((a, l) => a + (l[k] ?? 0), 0);
   const missing = used.some((l) => l.total == null);
+  // Sort by Kazanç (net) when asked (Mito): every row on its own, a held row too; rows without a price last.
+  const sort = S.mineTotalSort;
+  const shown = sort === 'order' ? lines : lines.map((l, i) => ({ ...l, i })).sort((a, b) => {
+    if (a.total == null || b.total == null) return (a.total == null) - (b.total == null) || a.i - b.i;
+    return (sort === 'asc' ? a.total - b.total : b.total - a.total) || a.i - b.i;
+  });
   const st = (k, v, cls = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
   box.innerHTML = `<h3>Seçtiklerimin toplamı</h3>
+    <div class="controls"><label>Sırala
+      <select data-mine-sort>
+        <option value="order"${sort === 'order' ? ' selected' : ''}>Şu anki gibi</option>
+        <option value="desc"${sort === 'desc' ? ' selected' : ''}>Kazanç: en çoktan en aza</option>
+        <option value="asc"${sort === 'asc' ? ' selected' : ''}>Kazanç: en azdan en çoka</option>
+      </select></label></div>
     <div class="table-wrap"><table><thead><tr><th>Toplama kat</th><th>Malzeme</th><th>Seçilen yol</th><th class="num">Kazanç (net)</th><th class="num" title="Bu malzemenin en kârlı yolundan farkı.">En kârlıya göre</th></tr></thead><tbody>
-    ${lines.map((l) => {
+    ${shown.map((l) => {
       const d = l.total != null && l.best != null ? l.total - l.best : null;
       return `<tr${inTotal(l.id) ? '' : ' class="dim"'}><td><input type="checkbox" data-mine-total="${l.id}"${inTotal(l.id) ? ' checked' : ''} aria-label="${esc(l.name)} toplama kat"></td>
-      <td${l.sub ? ' class="sub"' : ''}>${esc(l.name)}</td><td class="small">${esc(l.what)}</td><td class="num">${coins(l.total)}</td>
+      <td${l.sub && sort === 'order' ? ' class="sub"' : ''}>${esc(l.sub && sort !== 'order' ? l.name.replace(/^↳ /, '') : l.name)}</td><td class="small">${esc(l.what)}</td><td class="num">${coins(l.total)}</td>
       <td class="num ${d != null && d < -0.5 ? 'neg' : ''}">${d == null || Math.abs(d) < 0.5 ? '—' : coins(d)}</td></tr>`;
     }).join('')}
     </tbody></table></div>
@@ -3575,6 +3587,7 @@ function wire() {
       mineRouteView[d.route] = el.value;
     }
     else if (d.mineTotal) S.mineInTotal[d.mineTotal] = el.checked;
+    else if ('mineSort' in d) S.mineTotalSort = el.value;
     else if (d.refHold) S.refHold = { ...S.refHold, [d.refHold]: Math.max(0, Math.floor(Number(el.value) || 0)) };
     else if ('amalgSlots' in d) amalgSlotsManual = el.value === '' ? null : Math.max(0, Math.floor(Number(el.value) || 0));
     else return;
