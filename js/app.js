@@ -1510,12 +1510,12 @@ const MINE = [
 // Coal (Mito, 2026-11-29): never sold as Enchanted Coal Block (it pays ~1 coin per Coal against ~9 for
 // Enchanted Coal). Sold as Enchanted Coal or crafted into another item; the card compares them and the
 // best one counts. Recipes checked on the wiki (Enchanted Coal / Enchanted Charcoal / Enchanted Coal
-// Block pages). Only crafts from Enchanted Coal count (Mito: not raw Coal ones like Enchanted Charcoal).
+// Block pages; Sulphuric Coal takes 12 Enchanted Coal since SkyBlock 0.28, was 16, NEU repo agrees). Only crafts from Enchanted Coal count (Mito: not raw Coal ones like Enchanted Charcoal).
 // Items only on the Auction House (Hyper Furnace, Repelling Candle) and non-sellable ones (minions,
 // sacks) are left out. `ench`/`raw` = Coal used per craft, `out` = pieces made, `buy` = bought
 // ingredients (a list = the cheapest of them, e.g. any wood). Same list in scripts/mod-values.mjs.
 const COAL_CRAFTS = [
-  { product: 'SULPHURIC_COAL', label: 'Sulphuric Coal craftla', ench: 16, out: 4, buy: [['ENCHANTED_SULPHUR', 1]] },
+  { product: 'SULPHURIC_COAL', label: 'Sulphuric Coal craftla', ench: 12, out: 4, buy: [['ENCHANTED_SULPHUR', 1]] },
   { product: 'ENCHANTED_LAVA_BUCKET', label: 'Enchanted Coal Block → Enchanted Lava Bucket', ench: 320, out: 1, buy: [['ENCHANTED_IRON', 3]] },
 ];
 Object.assign(MINE.find((m) => m.id === 'ORE_COAL'), { view: 'COAL', crafts: COAL_CRAFTS, top: 'ENCHANTED_COAL' });
