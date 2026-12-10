@@ -35,7 +35,7 @@ const DEFAULTS = {
   planAllow: null, // Forge planı: item ids the suggestion may use (null = PLAN_FIRST + Glacite Amalgamation)
   forgePlan: { count: null, pick: {}, savedAt: 0 }, // Forge planı: slot count (null = free slots), slot index -> item id ('' = empty); missing = suggestion
   petSkill: 'all', petRarity: 'top', petPick: {}, // petRarity: 'top' | 'best' | tier; petPick: per-pet override
-   petSort: 'xp', petHideThin: false, petHideLoss: false, // Pet leveling tab
+   petSort: 'xp', petHideThin: false, petHideLoss: false, petGrowth: 0, // Pet leveling tab; petGrowth: Pet Growth points
   shaftMin: {}, // Mineshaft tab: least Lapis corpses per mineshaft code (missing or -1 = not worth it)
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
@@ -735,7 +735,8 @@ function readNbt(bytes) {
   str();
   return payload(type);
 }
-const PET_TIERS = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC'];
+// NEU pet tier index; Phoenix is SPECIAL / VERY SPECIAL since SkyBlock 0.27.2 (SkyHanni PR 6575 did the same).
+const PET_TIERS = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'DIVINE', 'SPECIAL', 'VERY_SPECIAL'];
 // Base64 gzip NBT (AH item_bytes and the profile's inventory blobs) -> list of item compounds in "i".
 function nbtList(b64) {
   const bin = atob(b64);
@@ -3284,8 +3285,8 @@ function refreshAll() {
 // ---------- Pet leveling ----------
 // pets.json (collector): { pets: { 'TYPE;tier': { 1: [lowestBin, listings], 100: [...], 200: [...] } } }.
 // petxp.json: NEU's pet XP table, rarity offsets, custom leveling (dragons to 200), skill per pet.
-const PET_RARITY = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
-const PET_RARITY_KEY = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC'];
+const PET_RARITY = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Divine', 'Special', 'Very Special'];
+const PET_RARITY_KEY = PET_TIERS;
 const PET_SKILLS = [['MINING', 'Mining'], ['COMBAT', 'Combat'], ['FARMING', 'Farming'], ['FISHING', 'Fishing'],
   ['FORAGING', 'Foraging'], ['ENCHANTING', 'Enchanting'], ['ALCHEMY', 'Alchemy'], ['TAMING', 'Taming'], ['HUNTING', 'Hunting'],
   ['ALL', 'Her skill'], ['GABAGOOL', 'Gabagool ile beslenen'], ['OTHER', 'Diğer']];
@@ -3302,6 +3303,8 @@ function loadPets() {
 const petName = (type) => petData.xp.names?.[type]
   || type.toLowerCase().split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 // Pet XP from level 1 to the max level, for this rarity. xp_multiplier (Reindeer) gains XP faster.
+// Pet Growth (SkyBlock 0.28, was Pet Luck): each point gives every pet +1% pet XP, so skill XP needed drops.
+const petGrowth = () => Math.max(0, Number(S.petGrowth) || 0);
 function petXpNeed(type, tier) {
   const x = petData.xp, c = x.custom?.[type] || {};
   let levels = x.levels;
@@ -3310,7 +3313,7 @@ function petXpNeed(type, tier) {
   const off = c.rarity_offset?.[PET_RARITY_KEY[tier]] ?? x.offset?.[PET_RARITY_KEY[tier]] ?? 0;
   const slice = levels.slice(off, off + max - 1);
   if (slice.length < max - 1) return null;
-  return { max, xp: slice.reduce((a, b) => a + b, 0) / (c.xp_multiplier || 1), mult: c.xp_multiplier || 1 };
+  return { max, xp: slice.reduce((a, b) => a + b, 0) / (c.xp_multiplier || 1) / (1 + petGrowth() / 100), mult: c.xp_multiplier || 1 };
 }
 function petRows() {
   const rows = [];
@@ -3379,7 +3382,7 @@ async function renderPets() {
     html += `<h3>${esc(label)}</h3>`;
     if (priced.length) {
       html += `<div class="table-wrap"><table><thead><tr><th>#</th><th>Pet</th><th>Rarity</th><th class="num">Lvl 1 fiyat</th>
-        <th class="num">Max fiyat</th><th class="num">Kâr</th><th class="num">Gerekli XP</th><th class="num">1M XP başına</th></tr></thead><tbody>`
+        <th class="num">Max fiyat</th><th class="num">Kâr</th><th class="num">Gerekli XP${petGrowth() ? ` <span class="muted small">(Pet Growth ${petGrowth()})</span>` : ''}</th><th class="num">1M XP başına</th></tr></thead><tbody>`
         + priced.map((r, i) => {
           const tip = `Lvl 1: ${r.low[1]} ilan, Lvl ${r.need.max}: ${r.high[1]} ilan`;
           const thin = r.thin ? ` <span class="tag thin" tabindex="0" title="${esc(tip)}" data-tip="${esc(tip)}">⚠ az ilan</span>` : '';
