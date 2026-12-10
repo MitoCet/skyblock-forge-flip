@@ -50,7 +50,8 @@ function readPayload(r, type) {
   }
 }
 
-const TIERS = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC'];
+// NEU pet tier index; Phoenix is SPECIAL / VERY SPECIAL since SkyBlock 0.27.2.
+const TIERS = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'DIVINE', 'SPECIAL', 'VERY_SPECIAL'];
 
 // Returns the NEU-style item id (pets become TYPE;tierIndex) and stack size.
 export function itemIdFromBytes(b64) {

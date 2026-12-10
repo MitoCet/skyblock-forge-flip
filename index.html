@@ -6,7 +6,7 @@
   <title>Skyblock Forge Flip</title>
   <link rel="stylesheet" href="css/style.css?v=20261205a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261210a" defer></script>
+  <script src="js/app.js?v=20261210b" defer></script>
 </head>
 <body>
   <header class="top">
@@ -441,8 +441,11 @@
             <option value="3">Epic</option>
             <option value="4">Legendary</option>
             <option value="5">Mythic</option>
+            <option value="7">Special</option>
+            <option value="8">Very Special</option>
           </select>
         </label>
+        <label title="Taming seviyesi, Urn, Pet Growth iksiri ve Growth Boost toplamı; her puan pete +%1 XP verir">Pet Growth <input type="number" min="0" max="500" step="1" data-setting="petGrowth" style="width:5em"></label>
         <label>Sırala
           <select data-setting="petSort">
             <option value="xp">1M XP başına kâr</option>
