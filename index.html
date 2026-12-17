@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261205a">
+  <link rel="stylesheet" href="css/style.css?v=20261217a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261210b" defer></script>
+  <script src="js/app.js?v=20261217a" defer></script>
 </head>
 <body>
   <header class="top">
@@ -462,6 +462,14 @@
       <div class="card">
         <h3>Mineshaft: kazmaya değer mi?</h3>
         <p class="muted small">Oyunda çıkabilen bütün gemstone Glacite Mineshaft'leri (wiki: 12 gemstone). Ayar gemstone'a göre: Ruby 1, Ruby 2 ve Ruby Crystal aynı ayarı kullanır. Her gemstone için en az kaç Lapis corpse varsa kazmaya değer, seç; varsayılan hepsi <b>Değmez</b>; Tungsten, Umber, Titanium, Vanguard ve Littlefoot's Den mineshaft'leri hep değmez sayılır. Sonra <b>Moda gönder</b>'e bas: oyun açıksa mod yeni değerleri hemen alır. Mod her mineshaft'e girişte türüne ve tab listesindeki Lapis corpse sayısına bakıp sohbete 'Kazmaya değer, 2 Lapis corpse' ya da 'Kazmaya değmez' yazar.</p>
+        <div class="shaft-paste">
+          <label for="shaftPaste"><b>Mining Cat mesajından al:</b> Discord'da <b>/shafts</b> mesajının tamamını kopyala, aşağıya yapıştır (Ctrl+V). Değerler hemen uygulanır ve moda gönderilir.</label>
+          <textarea id="shaftPaste" rows="3" placeholder="『Shafts Worth Mining』 … 1. Jasper 2L+ · 314 Fine/shaft (63.6M/h at 2L) …"></textarea>
+          <div class="controls">
+            <button id="shaftPasteBtn" type="button">📋 Panodan yapıştır</button>
+            <span id="shaftPasteInfo" class="muted small"></span>
+          </div>
+        </div>
         <div class="controls">
           <label>Hepsini ayarla
             <select id="shaftAll">

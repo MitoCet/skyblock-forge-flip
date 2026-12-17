@@ -188,3 +188,6 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 /* Mineshaft tab */
 .shaft-group td { font-weight: 600; padding-top: 12px; }
 #shaftTable select { min-width: 110px; }
+.shaft-paste { margin: 8px 0 12px; }
+.shaft-paste label { display: block; margin-bottom: 4px; }
+.shaft-paste textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; resize: vertical; }

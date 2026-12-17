@@ -37,6 +37,7 @@ const DEFAULTS = {
   petSkill: 'all', petRarity: 'top', petPick: {}, // petRarity: 'top' | 'best' | tier; petPick: per-pet override
    petSort: 'xp', petHideThin: false, petHideLoss: false, petGrowth: 0, // Pet leveling tab; petGrowth: Pet Growth points
   shaftMin: {}, // Mineshaft tab: least Lapis corpses per mineshaft code (missing or -1 = not worth it)
+  shaftInfo: null, // last pasted Mining Cat /shafts message: { at, rows: { CODE: { fine, mh } } }
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
 let S = load();
@@ -122,21 +123,63 @@ const SHAFTS = [
 const SHAFT_NEVER = -1;
 const MOD_PORT = 47231; // same as MineshaftServer.PORT in the mod
 const shaftMin = (code) => (Number.isInteger(S.shaftMin?.[code]) ? S.shaftMin[code] : SHAFT_NEVER);
-const shaftOptions = (v) => [[SHAFT_NEVER, 'Değmez'], [0, 'En az 0'], [1, 'En az 1'], [2, 'En az 2'], [3, 'En az 3'], [4, 'En az 4']]
+const shaftOptions = (v) => [[SHAFT_NEVER, 'Değmez'], [0, 'En az 0'], [1, 'En az 1'], [2, 'En az 2'], [3, 'En az 3'], [4, 'En az 4'],
+  ...(v > 4 ? [[v, `En az ${v}`]] : [])]
   .map(([n, t]) => `<option value="${n}"${n === v ? ' selected' : ''}>${t}</option>`).join('');
 
 function renderShaft() {
   const t = $('#shaftTable');
   if (!t) return;
+  const info = S.shaftInfo?.rows || {};
   let rows = '';
   for (const [code, name, , variants] of SHAFTS) {
-    const v = shaftMin(code);
+    const v = shaftMin(code), i = info[code];
+    const cat = i ? `${i.fine != null ? `${fmtInt(i.fine)} Fine/shaft` : ''}${i.fine != null && i.mh != null ? ' · ' : ''}${i.mh != null ? `${i.mh}M/sa` : ''}` : '';
     rows += `<tr${v === SHAFT_NEVER ? ' class="muted"' : ''}><td>${esc(name)}</td><td class="small muted">${esc(variants)}</td>`
-      + `<td><select data-shaft="${code}">${shaftOptions(v)}</select></td></tr>`;
+      + `<td><select data-shaft="${code}">${shaftOptions(v)}</select></td><td class="small">${esc(cat)}</td></tr>`;
   }
   const set = SHAFTS.filter(([c]) => shaftMin(c) !== SHAFT_NEVER).length;
-  t.innerHTML = `<thead><tr><th>Gemstone</th><th>Mineshaft'ler (oyundaki kod)</th><th>En az Lapis corpse</th></tr></thead><tbody>${rows}</tbody>`
-    + `<tfoot><tr><td colspan="3" class="muted small">${set} / ${SHAFTS.length} gemstone kazmaya değer olarak ayarlı.</td></tr></tfoot>`;
+  const at = S.shaftInfo?.at ? ` Mining Cat değerleri: ${new Date(S.shaftInfo.at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}.` : '';
+  t.innerHTML = `<thead><tr><th>Gemstone</th><th>Mineshaft'ler (oyundaki kod)</th><th>En az Lapis corpse</th><th>Mining Cat</th></tr></thead><tbody>${rows}</tbody>`
+    + `<tfoot><tr><td colspan="4" class="muted small">${set} / ${SHAFTS.length} gemstone kazmaya değer olarak ayarlı.${at}</td></tr></tfoot>`;
+}
+
+// Reads the Mining Cat Discord bot's /shafts message, copied whole (Mito 2026-12-17). Line shapes:
+//   "1. Jasper 2L+ · 314 Fine/shaft (63.6M/h at 2L)"  -> worth from 2 Lapis corpses
+//   "Jade · even at 4L: 434 Fine/shaft (61.0M/h)"      -> under "Not Worth Mining": never worth it
+// Emoji, bold markers and Discord's ":emoji:" text are ignored; a gemstone not in the message keeps its value.
+function parseShaftMessage(text) {
+  const names = SHAFTS.map(([code, name]) => [code, new RegExp(`\\b${name}\\b`, 'i')]);
+  const found = {};
+  let notWorth = false;
+  // Put each gemstone and each section title on its own line, in case the copy lost the line breaks.
+  const gemAlt = SHAFTS.map(([, name]) => name).join('|');
+  const lines = String(text).replace(/:[a-z0-9_]+:/gi, ' ')
+    .replace(new RegExp(`(Not\\s+Worth\\s+Mining|(?<!Not\\s+)Worth\\s+Mining|\\b(?:${gemAlt})\\b)`, 'g'), '\n$1')
+    .split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.replace(/[*_`~|]/g, '').trim();
+    if (!line) continue;
+    if (/not\s+worth\s+mining/i.test(line)) { notWorth = true; continue; }
+    if (/^worth\s+mining/i.test(line)) { notWorth = false; continue; }
+    const hit = names.find(([, re]) => re.test(line));
+    if (!hit) continue;
+    const code = hit[0];
+    if (found[code]) continue; // first line naming the gemstone wins
+    const fine = line.match(/([\d.,]+)\s*Fine\s*\/\s*shaft/i);
+    const mh = line.match(/([\d.,]+)\s*M\s*\/\s*h/i);
+    const lapis = line.match(/\b(\d+)\s*L\+?(?![a-z])/i);
+    let min;
+    if (notWorth || /even\s+at/i.test(line)) min = SHAFT_NEVER;
+    else if (lapis) min = Number(lapis[1]);
+    else continue;
+    found[code] = {
+      min,
+      fine: fine ? Number(fine[1].replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.')) : null,
+      mh: mh ? mh[1].replace('.', ',') : null,
+    };
+  }
+  return found;
 }
 
 // What the mod reads (Mineshaft.parse): a header line, then TYPE=n (-1 = never); RUBY covers RUBY_1/_2/_C.
@@ -169,8 +212,9 @@ function shaftEvents() {
       status('Panoya kopyalanamadı (tarayıcı izin vermedi). Sayfayı yenileyip tekrar dene.');
     }
   });
-  $('#shaftSend').addEventListener('click', async () => {
-    status('<span class="muted">Gönderiliyor…</span>');
+  // Sends the current settings to the mod; quiet = called after a paste (no error box when the game is closed).
+  const sendToMod = async (quiet, prefix = '') => {
+    if (!quiet) status('<span class="muted">Gönderiliyor…</span>');
     try {
       // text/plain keeps it a simple request (no preflight); the mod answers only this site.
       const res = await fetch(`http://127.0.0.1:${MOD_PORT}/mineshaft`, {
@@ -178,9 +222,49 @@ function shaftEvents() {
       });
       const text = await res.text();
       if (!res.ok) throw new Error(text);
-      status('<b class="pos">✓ Moda gönderildi.</b> Oyunda sohbette \'Mineshaft ayarı siteden geldi\' yazar.');
+      status(`${prefix}<b class="pos">✓ Moda gönderildi.</b> Oyunda sohbette 'Mineshaft ayarı siteden geldi' yazar.`);
     } catch (e) {
+      if (quiet) { status(`${prefix}<span class="muted">Moda gönderilemedi (oyun kapalı olabilir); oyun açıkken <b>Moda gönder</b>'e bas.</span>`); return; }
       status(`<b class="neg">Moda ulaşılamadı.</b> Oyun açık mı, mod güncel mi (Mineshaft özelliği olan sürüm)? Olmazsa <b>Mod için kopyala</b> + oyunda <b>/kazanc mineshaft yukle</b>.${e?.message && !/fetch|abort|timed? ?out|NetworkError/i.test(e.message) ? ` <span class="muted">(${esc(e.message)})</span>` : ''}`);
+    }
+  };
+  $('#shaftSend').addEventListener('click', () => sendToMod(false));
+
+  const applyPaste = (text) => {
+    const info = $('#shaftPasteInfo');
+    const found = parseShaftMessage(text);
+    const codes = Object.keys(found);
+    if (!codes.length) {
+      info.innerHTML = '<b class="neg">Mesajda gemstone satırı bulunamadı.</b> Mining Cat /shafts mesajının tamamını kopyaladığından emin ol.';
+      return;
+    }
+    const changed = [];
+    for (const [code, name] of SHAFTS) {
+      if (!found[code] || found[code].min === shaftMin(code)) continue;
+      const word = (n) => (n === SHAFT_NEVER ? 'Değmez' : `En az ${n}`);
+      changed.push(`${name} ${word(shaftMin(code))} → ${word(found[code].min)}`);
+    }
+    S.shaftMin = { ...S.shaftMin, ...Object.fromEntries(codes.map((c) => [c, found[c].min])) };
+    S.shaftInfo = { at: Date.now(), rows: Object.fromEntries(codes.map((c) => [c, { fine: found[c].fine, mh: found[c].mh }])) };
+    save(); renderShaft();
+    const missing = SHAFTS.filter(([c]) => !found[c]).map(([, n]) => n);
+    info.innerHTML = `<b class="pos">✓ ${codes.length} gemstone okundu.</b> `
+      + (changed.length ? `Değişen: ${esc(changed.join(', '))}.` : 'Hiçbiri değişmedi.')
+      + (missing.length ? ` <span class="neg">Mesajda yok, eski değer kaldı: ${esc(missing.join(', '))}.</span>` : '');
+    $('#shaftPaste').value = '';
+    sendToMod(true);
+  };
+  $('#shaftPaste').addEventListener('paste', (ev) => {
+    const text = ev.clipboardData?.getData('text');
+    if (!text) return;
+    ev.preventDefault();
+    applyPaste(text);
+  });
+  $('#shaftPasteBtn').addEventListener('click', async () => {
+    try {
+      applyPaste(await navigator.clipboard.readText());
+    } catch {
+      $('#shaftPasteInfo').innerHTML = 'Tarayıcı panoyu okumaya izin vermedi; kutuya tıklayıp Ctrl+V yap.';
     }
   });
   renderShaft();
