@@ -1584,6 +1584,9 @@ const MINE = [
     ['COAL', 'Coal', 'COAL', 'ENCHANTED_COAL', 'ENCHANTED_COAL_BLOCK'],
     ['IRON', 'Iron', 'IRON_INGOT', 'ENCHANTED_IRON', 'ENCHANTED_IRON_BLOCK'],
     ['GOLD', 'Gold', 'GOLD_INGOT', 'ENCHANTED_GOLD', 'ENCHANTED_GOLD_BLOCK'],
+    // Copper Ingot (SkyBlock 0.28, Golemforge; Mining Sack, Bazaar). Raw Copper/Iron/Gold are NPC-only
+    // and nearly worthless: not counted (Mito, 2026-12-19).
+    ['COPPER', 'Copper', 'COPPER_INGOT', 'ENCHANTED_COPPER_INGOT', 'ENCHANTED_COPPER_BLOCK'],
     ['DIAMOND', 'Diamond', 'DIAMOND', 'ENCHANTED_DIAMOND', 'ENCHANTED_DIAMOND_BLOCK'],
     ['LAPIS', 'Lapis', 'INK_SACK:4', 'ENCHANTED_LAPIS_LAZULI', 'ENCHANTED_LAPIS_LAZULI_BLOCK'],
     ['REDSTONE', 'Redstone', 'REDSTONE', 'ENCHANTED_REDSTONE', 'ENCHANTED_REDSTONE_BLOCK'],
