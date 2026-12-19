@@ -171,6 +171,8 @@ for (const m of MINE) {
 const ORES = [
   { id: 'IRON', raw: 'IRON_INGOT', ore: 'IRON_ORE', block: ['IRON_BLOCK', 9], ench: 'ENCHANTED_IRON', eblock: 'ENCHANTED_IRON_BLOCK' },
   { id: 'GOLD', raw: 'GOLD_INGOT', ore: 'GOLD_ORE', block: ['GOLD_BLOCK', 9], ench: 'ENCHANTED_GOLD', eblock: 'ENCHANTED_GOLD_BLOCK' },
+  // Copper Ingot (0.28 Golemforge, Mito 2026-12-19). No Raw Copper/Iron/Gold (NPC-only, not counted).
+  { id: 'COPPER', raw: 'COPPER_INGOT', block: ['COPPER_BLOCK', 9], ench: 'ENCHANTED_COPPER_INGOT', eblock: 'ENCHANTED_COPPER_BLOCK' },
   { id: 'DIAMOND', raw: 'DIAMOND', block: ['DIAMOND_BLOCK', 9], ench: 'ENCHANTED_DIAMOND', eblock: 'ENCHANTED_DIAMOND_BLOCK' },
   { id: 'LAPIS', raw: 'INK_SACK:4', block: ['LAPIS_BLOCK', 9], ench: 'ENCHANTED_LAPIS_LAZULI', eblock: 'ENCHANTED_LAPIS_LAZULI_BLOCK' },
   { id: 'REDSTONE', raw: 'REDSTONE', block: ['REDSTONE_BLOCK', 9], ench: 'ENCHANTED_REDSTONE', eblock: 'ENCHANTED_REDSTONE_BLOCK' },
