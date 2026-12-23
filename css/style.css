@@ -191,3 +191,7 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 .shaft-paste { margin: 8px 0 12px; }
 .shaft-paste label { display: block; margin-bottom: 4px; }
 .shaft-paste textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; resize: vertical; }
+
+/* API key between the site and the mod */
+.key-share { display: flex; flex-wrap: wrap; gap: 8px; }
+.key-share button { flex: 1 1 120px; }

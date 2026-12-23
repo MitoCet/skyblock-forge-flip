@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261217a">
+  <link rel="stylesheet" href="css/style.css?v=20261223a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261219a" defer></script>
+  <script src="js/app.js?v=20261223a" defer></script>
 </head>
 <body>
   <header class="top">
@@ -500,7 +500,12 @@
           <label>Hypixel API anahtarı
             <input id="apiKey" type="password" autocomplete="off" placeholder="developer.hypixel.net'ten aldığın anahtar">
           </label>
-          <p class="muted small">Anahtar sadece bu tarayıcıda saklanır ve sadece api.hypixel.net'e gönderilir.</p>
+          <div class="key-share">
+            <button id="keyToMod" type="button">Moda gönder</button>
+            <button id="keyFromMod" type="button">Moddan al</button>
+          </div>
+          <p id="keyShareStatus" class="small" role="status"></p>
+          <p class="muted small">Anahtar sadece bu tarayıcıda saklanır ve sadece api.hypixel.net'e gönderilir. <b>Moda gönder</b> / <b>Moddan al</b> oyun açıkken anahtarı bu bilgisayardaki modla paylaşır (internete çıkmaz); mod anahtarı vermeden önce oyunda sorar.</p>
           <p class="small" id="apiKeyInfo"></p>
           <label id="profileSelectWrap" hidden>Profil <select id="profileSelect"></select></label>
           <button id="fetchProfile" class="primary">Profili çek</button>
