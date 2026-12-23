@@ -3920,6 +3920,7 @@ function vgSyncStatus(text) {
   const x = S.vgSeen;
   $('#vgSync').textContent = text || (x
     ? `Son çekim ${new Date(x.at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}: ${x.note}`
+    : S.vgMod?.xpAt ? '' // the mod's own line below says it
     : 'Meter XP\'sini oyundaki RNG Meter menüsünden bir kez yaz, sonra bu butona bas. Sonraki her çekimde açtığın corpse\'ların XP\'si kendiliğinden eklenir.');
 }
 // `dropped`: the selected drop came before the meter was full, so the game set the meter back to 0.
