@@ -40,6 +40,10 @@ const DEFAULTS = {
    petSort: 'xp', petHideThin: false, petHideLoss: false, petGrowth: 0, // Pet leveling tab; petGrowth: Pet Growth points
   shaftMin: {}, // Mineshaft tab: least Lapis corpses per mineshaft code (missing or -1 = not worth it)
   shaftInfo: null, // last pasted Mining Cat /shafts message: { at, rows: { CODE: { fine, mh } } }
+  vgCrystals: {}, // Vanguard corpse tab: gemstone crystals already found, they leave the loot pool
+  vgSeen: null, // { profile, counts, at, note }: corpses looted at the last profile pull, what came since is added to vgMeterXp
+  vgMod: null, // { xpAt, dropAt, milestoneAt }: times of what was last taken over from the mod (pullMeterFromMod)
+  vgKey: 'buy', vgGift: 0, vgOmelette: false, vgMilestone: '0', vgResource: 0, vgMeter: '', vgMeterXp: 0, vgFrom: 'mine', vgPity: 0, vgOtherXp: 0,
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
 let S = load();
@@ -69,7 +73,7 @@ function effective() {
 // The open tab lives in the URL hash (#mine), so a refresh or a shared link opens the same tab.
 // Scroll position, search boxes, open rows and the open detail window are kept in sessionStorage:
 // they come back on refresh but a new visit starts clean.
-const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'settings'];
+const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'vanguard', 'settings'];
 const SEARCHES = ['search', 'npcSearch', 'craftSearch', 'scSearch'];
 let V = { scroll: {}, search: {}, craftOpen: null, scOpen: null, detail: null };
 try { V = { ...V, ...JSON.parse(sessionStorage.getItem('forgeflip-view') || '{}') }; } catch { /* blocked */ }
@@ -3209,6 +3213,7 @@ async function fetchSacks() {
     S.forging = readForge(member);
     S.forgeAll = readForge(member, true);
     markDoneForges();
+    vgFromProfile(p, member);
     save();
     const sacks = member?.inventory?.sacks_counts ?? member?.sacks_counts;
     if (!sacks) { renderMine(); renderPlanTab(); throw new Error('Sack bilgisi gelmedi. Oyunda SkyBlock Menu → Settings → API Settings\'ten Inventory API\'yi aç, birkaç dakika sonra tekrar dene.'); }
@@ -3295,6 +3300,7 @@ function applyProfile(profileId) {
   const m = readMining(member);
   S.profileId = profileId;
   S.auto = { slots: m.slots, qfLevel: m.qfLevel, hotmTier: m.tier, profileName: p.cute_name, fetchedAt: Date.now() };
+  vgFromProfile(p, member);
   save();
   $('#profileStatus').textContent = `${p.cute_name}: HotM ${m.tier}, Quick Forge ${m.qfLevel}, ${m.slots} forge slotu.`;
   refreshAll();
@@ -3476,6 +3482,539 @@ function refreshAll() {
   if ($('#tab-mine').classList.contains('active')) renderMine();
   if ($('#tab-plan').classList.contains('active')) renderPlanTab();
   if ($('#tab-pets').classList.contains('active')) renderPets();
+  if ($('#tab-vanguard').classList.contains('active')) renderVanguard();
+}
+
+// ---------- Vanguard corpse: worth the Skeleton Key? ----------
+// Loot table, rolls and modifiers: hypixelskyblock.minecraft.wiki/w/Frozen_Corpses (read 2026-12-23).
+// [item id, amount, weight]; the weights add up to 3515. Dead Man's Chestplate also drops, but its weight
+// is unknown on the wiki, so it is left out and said so on the page.
+const VG_KEY = 'SKELETON_KEY', VG_DYE = 'DYE_FROSTBITTEN', VG_DYE_CHANCE = 1 / 10000; // per roll, replaces the roll
+const VG_LOOT = [
+  ['SHATTERED_PENDANT', 1, 5], ['CAGED_WISP', 1, 10], ['FROZEN_SCUTE', 1, 10], [VG_KEY, 1, 10],
+  ['TUNGSTEN_KEY', 4, 20], ['UMBER_KEY', 4, 20], ['TUNGSTEN_PLATE', 1, 30], ['UMBER_PLATE', 1, 30],
+  ['GLACITE_AMALGAMATION', 4, 40], ['TUNGSTEN_KEY', 2, 40], ['UMBER_KEY', 2, 40], ['MITHRIL_PLATE', 1, 60],
+  ['GOBLIN_EGG_BLUE', 2, 80], ['FLAWLESS_AQUAMARINE_GEM', 2, 80], ['FLAWLESS_CITRINE_GEM', 2, 80],
+  ['FLAWLESS_ONYX_GEM', 2, 80], ['FLAWLESS_PERIDOT_GEM', 2, 80], ['GLACITE_AMALGAMATION', 2, 80],
+  ['REFINED_TUNGSTEN', 2, 80], ['REFINED_UMBER', 2, 80], ['SUSPICIOUS_SCRAP', 16, 80],
+  ['TUNGSTEN_KEY', 1, 80], ['UMBER_KEY', 1, 80], ['DWARVEN_OS_METALLIC_MINIS', 1, 120],
+  ['AQUAMARINE_CRYSTAL', 1, 120], ['CITRINE_CRYSTAL', 1, 120], ['ONYX_CRYSTAL', 1, 120], ['OPAL_CRYSTAL', 1, 120], ['PERIDOT_CRYSTAL', 1, 120],
+  ['GOBLIN_EGG_BLUE', 1, 160], ['ENCHANTMENT_ICE_COLD_1', 1, 160], ['FLAWLESS_AQUAMARINE_GEM', 1, 160],
+  ['FLAWLESS_CITRINE_GEM', 1, 160], ['FLAWLESS_ONYX_GEM', 1, 160], ['FLAWLESS_PERIDOT_GEM', 1, 160],
+  ['GLACITE_AMALGAMATION', 1, 160], ['REFINED_TUNGSTEN', 1, 160], ['REFINED_UMBER', 1, 160], ['SUSPICIOUS_SCRAP', 8, 160],
+];
+const VG_CRYSTALS = VG_LOOT.map(([id]) => id).filter(isFreeCrystal);
+const VG_ROLLS = [5, 6, 7, 8]; // equally likely
+// Frozen Corpse XP the RNG Meter needs per item (Dead Man's Chestplate needs 12,000; left out, see above).
+const VG_METER_XP = 25000; // what one Vanguard corpse adds
+const VG_METER = {
+  [VG_DYE]: 5000000,
+  SHATTERED_PENDANT: 2500000, CAGED_WISP: 1250000, [VG_KEY]: 1250000, FROZEN_SCUTE: 750000,
+  TUNGSTEN_PLATE: 300000, UMBER_PLATE: 300000, MITHRIL_PLATE: 150000, TUNGSTEN_KEY: 100000, UMBER_KEY: 100000,
+  DWARVEN_OS_METALLIC_MINIS: 75000, AQUAMARINE_CRYSTAL: 75000, CITRINE_CRYSTAL: 75000, ONYX_CRYSTAL: 75000,
+  OPAL_CRYSTAL: 75000, PERIDOT_CRYSTAL: 75000, GOBLIN_EGG_BLUE: 60000, ENCHANTMENT_ICE_COLD_1: 60000,
+  GLACITE_AMALGAMATION: 60000, REFINED_TUNGSTEN: 60000, REFINED_UMBER: 60000, FLAWLESS_AQUAMARINE_GEM: 60000,
+  FLAWLESS_CITRINE_GEM: 60000, FLAWLESS_ONYX_GEM: 60000, FLAWLESS_PERIDOT_GEM: 60000,
+};
+const VG_NAMES = {
+  [VG_DYE]: 'Frostbitten Dye', SHATTERED_PENDANT: 'Shattered Locket', ENCHANTMENT_ICE_COLD_1: 'Ice Cold I kitabı',
+  AQUAMARINE_CRYSTAL: 'Aquamarine Crystal', CITRINE_CRYSTAL: 'Citrine Crystal', ONYX_CRYSTAL: 'Onyx Crystal',
+  OPAL_CRYSTAL: 'Opal Crystal', PERIDOT_CRYSTAL: 'Peridot Crystal',
+};
+const vgName = (id) => VG_NAMES[id] || anyName(id);
+const vgNum = (v, max) => Math.min(max, Math.max(0, Number(v) || 0));
+const vgSigned = (v) => (v > 0 ? '+' : '') + coins(v);
+const vgCls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+const pct = (p, d = 2) => `%${(p * 100).toFixed(d)}`;
+
+// What one corpse gives with these crystals already found: per drop the chance per roll and per corpse and the
+// average coins it adds, and the average total (ev).
+// Meter XP the page counts with: Mito's own, or 0 to look at it from the start (his own stays saved).
+const vgStored = () => (S.vgFrom === 'zero' ? 0 : vgNum(S.vgMeterXp, 1e9));
+function vgCalc(found, meter = S.vgMeter, stored = vgStored()) {
+  const gift = Math.floor(vgNum(S.vgGift, 100));
+  const extra = (gift + (gift && S.vgOmelette ? 1 : 0)) * 0.002 + (S.vgMilestone >= 6 ? 0.2 : S.vgMilestone >= 3 ? 0.1 : 0);
+  // Roll count -> chance; the extra roll comes on top of 5-8.
+  const rolls = new Map();
+  for (const n of VG_ROLLS) {
+    rolls.set(n, (rolls.get(n) || 0) + (1 - extra) / VG_ROLLS.length);
+    rolls.set(n + 1, (rolls.get(n + 1) || 0) + extra / VG_ROLLS.length);
+  }
+  const avgRolls = [...rolls].reduce((s, [n, p]) => s + n * p, 0);
+  // RNG Meter: weight × (1 + 2 × stored / needed), at most ×3; a full meter makes one roll the item for sure.
+  const need = found[meter] ? 0 : VG_METER[meter] || 0;
+  const fill = need ? Math.min(1, stored / need) : 0;
+  const full = fill === 1;
+  const boost = full ? 1 : 1 + 2 * fill; // the full meter is spent on the sure roll, the others are normal
+  const pool = VG_LOOT.map(([id, count, weight]) => ({
+    id, count, weight: found[id] ? 0 : weight * (id === meter ? boost : 1),
+  }));
+  const total = pool.reduce((s, x) => s + x.weight, 0);
+  const sureTotal = full ? pool.reduce((s, x) => s + (x.id === meter ? x.weight : 0), 0) : 0;
+  const dye = VG_DYE_CHANCE * (meter === VG_DYE ? boost : 1);
+  const normalRolls = avgRolls - (full ? 1 : 0);
+  const drops = [...pool, { id: VG_DYE, count: 1, weight: null }].map((x) => {
+    const crystal = isFreeCrystal(x.id);
+    const sale = crystal ? { net: 0, where: null } : bestSale(x.id);
+    const p = x.weight == null ? dye : (x.weight / total) * (1 - dye);
+    const sure = full && x.id === meter ? (x.weight == null ? 1 : x.weight / sureTotal) : 0;
+    const value = (sale.net ?? 0) * x.count;
+    let none = 0; // chance that no roll gives it
+    for (const [n, pn] of rolls) none += pn * (1 - p) ** (n - (full ? 1 : 0));
+    return { ...x, crystal, sale, p, sure, value, once: 1 - none * (1 - sure), avg: value * (p * normalRolls + sure) };
+  });
+  return { rolls, avgRolls, extra, total, full, fill, need, drops, ev: drops.reduce((s, x) => s + x.avg, 0) };
+}
+
+// Distribution of the coins from `corpses` corpses on a grid of `bins` steps up to `cap`; what is above the
+// cap is left out. A value between two steps is split over both so the average stays right.
+function vgDist(c, corpses, cap, bins = 2000) {
+  const step = cap / bins;
+  const spread = (list) => {
+    const out = new Map();
+    for (const [v, p] of list) {
+      if (!p) continue;
+      const at = v / step, i = Math.floor(at), f = at - i;
+      if (i <= bins) out.set(i, (out.get(i) || 0) + p * (1 - f));
+      if (f && i + 1 <= bins) out.set(i + 1, (out.get(i + 1) || 0) + p * f);
+    }
+    return [...out];
+  };
+  const add = (a, sparse) => {
+    const out = new Float64Array(bins + 1);
+    for (const [j, p] of sparse) for (let i = 0; i + j <= bins; i++) out[i + j] += a[i] * p;
+    return out;
+  };
+  const roll = spread(c.drops.map((x) => [x.value, x.p]));
+  const max = Math.max(...c.rolls.keys());
+  let cur = new Float64Array(bins + 1); cur[0] = 1;
+  if (c.full) cur = add(cur, spread(c.drops.map((x) => [x.value, x.sure])));
+  const one = new Float64Array(bins + 1);
+  for (let n = c.full ? 1 : 0; n <= max; n++) {
+    const p = c.rolls.get(n);
+    if (p) for (let i = 0; i <= bins; i++) one[i] += cur[i] * p;
+    if (n < max) cur = add(cur, roll);
+  }
+  let out = null, sq = one;
+  const entries = (a) => [...a.entries()].filter(([, p]) => p > 1e-15);
+  for (let n = corpses; ; sq = add(sq, entries(sq))) {
+    if (n & 1) out = out ? add(out, entries(sq)) : sq;
+    n >>= 1;
+    if (!n) return { step, p: out };
+  }
+}
+// Chance that `corpses` corpses give at least what their keys cost.
+function vgWinChance(c, corpses, cost) {
+  const { p } = vgDist(c, corpses, cost * corpses);
+  let loss = 0;
+  for (let i = 0; i < p.length - 1; i++) loss += p[i];
+  return 1 - loss;
+}
+// The loot value half of all corpses stay under.
+function vgMedian(c) {
+  let cap = c.ev * 2;
+  for (let k = 0; k < 6; k++, cap *= 2) {
+    const { step, p } = vgDist(c, 1, cap);
+    let sum = 0;
+    for (let i = 0; i < p.length; i++) if ((sum += p[i]) >= 0.5) return i * step;
+  }
+  return null;
+}
+
+// ---------- RNG Meter (wiki: RNG_Meters) ----------
+// Each corpse adds XP. The selected drop is ×(1 + 2 × stored / needed) as likely; with the meter full it is
+// guaranteed and the needed XP is taken off. If it drops before that, the meter goes back to 0. Other drops
+// don't touch it, XP is also earned with nothing selected, and it stays when another drop is selected.
+// Assumed (not on the wiki): a corpse's XP counts from the next corpse on, and the guaranteed drop takes one roll.
+function vgMeterModel(found, id) {
+  const base = vgCalc(found, '', 0); // nothing selected
+  const need = VG_METER[id], gain = (VG_METER_XP + vgNum(S.vgOtherXp, 1e9)) * (1 + Math.floor(vgNum(S.vgPity, 10)) / 100);
+  const isDye = id === VG_DYE;
+  let all = 0, w = 0, wv = 0, dyeValue = 0;
+  for (const x of base.drops) {
+    if (x.weight == null) { dyeValue = x.value; continue; }
+    all += x.weight * x.value;
+    if (x.id === id) { w += x.weight; wv += x.weight * x.value; }
+  }
+  const one = isDye ? dyeValue : wv / w; // average coins when it drops (all its amounts by weight)
+  // One corpse opened with `stored` XP: average coins and the chance the drop comes.
+  const corpse = (stored) => {
+    const full = stored >= need - 1e-6;
+    const k = full ? 0 : (2 * stored) / need; // extra share of its weight
+    const dye = VG_DYE_CHANCE * (isDye ? 1 + k : 1);
+    const extra = isDye ? 0 : k;
+    const total = base.total + extra * w;
+    const roll = ((all + extra * wv) / total) * (1 - dye) + dye * dyeValue;
+    const p = isDye ? dye : ((w * (1 + k)) / total) * (1 - dye);
+    if (full) return { full, ev: (base.avgRolls - 1) * roll + one, hit: 1 };
+    let none = 0;
+    for (const [n, pn] of base.rolls) none += pn * (1 - p) ** n;
+    return { full, ev: base.avgRolls * roll, hit: 1 - none };
+  };
+  return { id, need, gain, one, base, corpse, sureEv: corpse(need).ev, hit0: corpse(0).hit };
+}
+
+function vgMeterPlan(found, id, cost) {
+  const m = vgMeterModel(found, id);
+  const start = vgStored();
+  // Corpses until the guaranteed one, that one included.
+  const n = Math.max(0, Math.ceil((m.need - start) / m.gain - 1e-9)) + 1;
+  let alive = 1, wait = 0; // alive: not dropped yet
+  for (let i = 0; i < n; i++) {
+    wait += alive;
+    if (i < n - 1) alive *= 1 - m.corpse(start + i * m.gain).hit;
+  }
+  // Average coins of those n corpses with it selected all along (after an early drop the meter starts again).
+  const step = (states, each) => {
+    const next = new Map();
+    const put = (x, p) => { const k = Math.round(x * 100) / 100; next.set(k, (next.get(k) || 0) + p); };
+    for (const [x, p] of states) {
+      const c = m.corpse(x);
+      each(c.ev * p);
+      if (c.full) put(x - m.need + m.gain, p);
+      else { put(m.gain, p * c.hit); put(x + m.gain, p * (1 - c.hit)); }
+    }
+    return next;
+  };
+  let loot = 0, states = new Map([[start, 1]]);
+  for (let i = 0; i < n; i++) states = step(states, (v) => { loot += v; });
+  // Long run, per corpse. Selected all along: average over whole cycles (from one drop to the next).
+  // Selected only when full: nothing is lost to early drops, one guaranteed drop per `need` XP.
+  let always, every;
+  if (m.gain >= m.need) { always = m.sureEv; every = 1; }
+  else {
+    let starts = new Map([[m.gain, 1]]), sum = 0, len = 0;
+    for (let round = 0; round < 60; round++) {
+      const next = new Map();
+      const put = (x, p) => { if (p > 1e-9) { const k = Math.round(x * 100) / 100; next.set(k, (next.get(k) || 0) + p); } };
+      if (round === 30) { sum = 0; len = 0; } // the first rounds only settle the start values
+      for (const [a, pa] of starts) {
+        let p = pa;
+        for (let x = a; ; x += m.gain) {
+          const c = m.corpse(x);
+          sum += p * c.ev; len += p;
+          if (c.full) { put(x - m.need + m.gain, p); break; }
+          put(m.gain, p * c.hit);
+          p *= 1 - c.hit;
+        }
+      }
+      starts = next;
+    }
+    always = sum / len; every = len / 30;
+  }
+  const share = Math.min(1, m.gain / m.need);
+  const whenFull = m.base.ev + share * (m.sureEv - m.base.ev);
+  return {
+    ...m, n, before: 1 - alive, wait, wait0: 1 / m.hit0, every, keys: n * cost,
+    profit: loot - n * cost, profit0: n * (m.base.ev - cost),
+    always: always - m.base.ev, whenFull: whenFull - m.base.ev, best: Math.max(always, whenFull) - m.base.ev,
+  };
+}
+
+function vgMeterCard(found, cost) {
+  const plans = Object.keys(VG_METER).filter((id) => !isFreeCrystal(id)).map((id) => vgMeterPlan(found, id, cost))
+    .filter((x) => x.one > 0).sort((a, b) => b.best - a.best);
+  if (!plans.length) return { html: '', top: null };
+  const top = plans[0], base = top.base.ev - cost;
+  const sel = plans.find((x) => x.id === S.vgMeter) || top;
+  const name = (x) => esc(vgName(x.id));
+  const num = (v) => v.toLocaleString('tr-TR', { maximumFractionDigits: v < 100 ? 1 : 0 });
+  // Within 2% of each other: the one that needs no switching.
+  const how = (x) => (x.whenFull > x.always + Math.abs(x.always) * 0.02 ? 'meter dolana kadar seçme, dolunca seç' : 'baştan seç, seçili kalsın');
+  const stat = (k, v, cl = '', title = '') => `<div class="stat"${title ? ` title="${esc(title)}"` : ''}><div class="k">${k}</div><div class="v ${cl}">${v}</div></div>`;
+  const html = `<div class="card calc"><h3>RNG Meter (pity): hangisini seçmeli?</h3>
+    <p><b>En iyi seçim: ${name(top)}</b> (${how(top)}). Uzun vadede corpse başına <b class="${vgCls(top.best)}">${vgSigned(top.best)}</b> ekler: hiç seçmezsen ortalama <b class="${vgCls(base)}">${vgSigned(base)}</b>, bununla <b class="${vgCls(base + top.best)}">${vgSigned(base + top.best)}</b>.</p>
+    <h3>${name(sel)} garantilenene kadar${sel.id === S.vgMeter ? ' (senin seçimin)' : ''}: ${S.vgFrom === 'zero' ? '0 XP\'den' : `senin pity'nden (${fmtInt(vgStored())} XP)`}</h3>
+    <div class="stats">
+      ${stat('Garantiye kalan', `${fmtInt(sel.n)} corpse`, '', `Son corpse garantili olan. Her Vanguard corpse ${fmtInt(sel.gain)} XP, gereken ${fmtInt(sel.need)} XP.`)}
+      ${stat('Anahtarların toplamı', coins(sel.keys))}
+      ${stat('Garantiden önce çıkma', pct(sel.before, 1))}
+      ${stat('Seçili, ortalama toplam kâr', vgSigned(sel.profit), vgCls(sel.profit))}
+      ${stat('Hiç seçmeden, aynı corpse sayısı', vgSigned(sel.profit0), vgCls(sel.profit0))}
+      ${stat('Seçmenin farkı', vgSigned(sel.profit - sel.profit0), vgCls(sel.profit - sel.profit0))}
+    </div>
+    <div class="table-wrap vg-gap"><table class="vg-meter"><thead><tr><th>Meter'da seçilen</th><th class="num">Gereken XP</th>
+      <th class="num" title="Garantili corpse dahil, şu anki meter XP'nden başlayarak.">Garantiye kalan corpse</th>
+      <th class="num" title="Garantiye kadar açılan corpse'ların anahtar parası.">Anahtar toplamı</th>
+      <th class="num" title="Garantiye kadar açılan bütün corpse'ların ortalama kârı, bu drop baştan seçiliyken.">Seçili: toplam kâr</th>
+      <th class="num" title="Aynı sayıda corpse, meter'da hiçbir şey seçili değilken.">Seçmeden: toplam kâr</th>
+      <th class="num">Fark</th>
+      <th class="num" title="İlk çıkışa kadar ortalama corpse: meter'sız → baştan seçili.">Ortalama kaçıncı corpse</th>
+      <th class="num" title="Uzun vadede corpse başına fazladan kazanç, drop hep seçiliyken. Dolmadan çıkarsa meter sıfırlanır.">Corpse başı: baştan seçili</th>
+      <th class="num" title="Uzun vadede corpse başına fazladan kazanç, drop sadece meter dolunca seçilirse. XP seçim yokken de birikir ve erken çıkıp sıfırlanmaz.">Corpse başı: dolunca seç</th></tr></thead><tbody>
+    ${plans.map((x) => `<tr class="${x.id === S.vgMeter ? 'now' : ''}"><td>${name(x)}${x === top ? ' <span class="tag pos">en iyi</span>' : ''}</td>
+      <td class="num">${fmtInt(x.need)}</td><td class="num">${fmtInt(x.n)}</td><td class="num">${coins(x.keys)}</td>
+      <td class="num ${vgCls(x.profit)}">${vgSigned(x.profit)}</td><td class="num ${vgCls(x.profit0)}">${vgSigned(x.profit0)}</td>
+      <td class="num ${vgCls(x.profit - x.profit0)}">${vgSigned(x.profit - x.profit0)}</td>
+      <td class="num">${num(x.wait0)} → ${num(x.wait)}</td>
+      <td class="num ${vgCls(x.always)}${x.always >= x.whenFull ? ' best' : ''}">${vgSigned(x.always)}</td>
+      <td class="num ${vgCls(x.whenFull)}${x.whenFull > x.always ? ' best' : ''}">${vgSigned(x.whenFull)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="muted small">Meter kuralları (<a href="https://hypixelskyblock.minecraft.wiki/w/RNG_Meters" target="_blank" rel="noopener">wiki</a>): seçili dropun şansı meter doldukça artar (en çok ×3), dolunca garanti çıkar ve gereken XP düşülür. Dolmadan kendiliğinden çıkarsa meter 0'a döner. Başka drop çıkması meter'ı etkilemez. Hiçbir şey seçili değilken de XP birikir.</p>
+    <p class="muted small">Wiki'de yazmadığı için kabul edilenler: corpse'un XP'si bir sonraki corpse'tan itibaren sayılır; garantili drop bir roll'un yerini alır ve adedi ağırlıklara göre ortalamadır. Crystal'lar tabloda yok: coin getirmezler, etkileri 'Crystal'ların etkisi'nde. Arada açtığın Lapis/Tungsten/Umber corpse'larda seçili dropun çıkıp meter'ı sıfırlaması hesapta yok (Shattered Locket sadece Vanguard'dan çıkar).</p></div>`;
+  return { html, top, base };
+}
+
+function vgKeyCosts() {
+  const r = recipes.find((x) => x.id === VG_KEY);
+  return { buy: buyCost(VG_KEY, 1).total, forge: r ? evaluate(r).cost : null, own: bestSale(VG_KEY).net };
+}
+
+async function renderVanguard() {
+  const meter = $('#vgMeter'), body = $('#vgBody');
+  if (!market || !npcData) {
+    try { await loadExtra(); } catch (err) {
+      console.error(err);
+      body.innerHTML = '<div class="empty">Fiyatlar yüklenemedi. Sayfayı yenileyip tekrar dene.</div>';
+      return;
+    }
+  }
+  vgSyncStatus();
+  const found = S.vgCrystals || {};
+  $('#vgCrystals').innerHTML = VG_CRYSTALS.map((id) => `<label class="check"><input type="checkbox" data-vg-crystal="${id}"${found[id] ? ' checked' : ''}> ${esc(vgName(id))}</label>`).join('')
+    + '<button class="ghost" type="button" data-vg-all="1">Hepsi var</button><button class="ghost" type="button" data-vg-all="0">Hiçbiri yok</button>';
+  meter.innerHTML = '<option value="">Yok / hesaba katma</option>'
+    + Object.entries(VG_METER).map(([id, xp]) => `<option value="${id}">${esc(vgName(id))} (${fmtInt(xp)} XP)</option>`).join('');
+  meter.value = S.vgMeter;
+
+  const c = vgCalc(found);
+  const costs = vgKeyCosts();
+  const key = costs[S.vgKey] ?? costs.buy;
+  if (key == null) {
+    body.innerHTML = '<div class="empty">Skeleton Key fiyatı şu an yok, hesap yapılamıyor.</div>';
+    return;
+  }
+  const save = Math.floor(vgNum(S.vgResource, 5)) / 100;
+  const cost = key * (1 - save);
+  const net = c.ev - cost;
+  const cls = vgCls, signed = vgSigned;
+  const pity = vgMeterCard(found, cost);
+  const stat = (k, v, cl = '', title = '') => `<div class="stat"${title ? ` title="${esc(title)}"` : ''}><div class="k">${k}</div><div class="v ${cl}">${v}</div></div>`;
+  const jackpot = c.drops.filter((x) => x.id === VG_DYE || x.id === 'SHATTERED_PENDANT');
+  const jackpotAvg = jackpot.reduce((s, x) => s + x.avg, 0);
+  const rare = 1 - jackpot.reduce((s, x) => s * (1 - x.once), 1);
+  const plain = net - jackpotAvg;
+  const word = net > 0 ? 'Değer' : 'Değmez';
+  const missing = c.drops.filter((x) => !x.crystal && x.sale.net == null).map((x) => vgName(x.id));
+  const own = VG_CRYSTALS.filter((id) => found[id]).length;
+
+  const verdict = `<div class="card vg-verdict ${net > 0 ? 'good' : 'bad'}">
+    <p class="big ${cls(net)}">${word}: ${c.need ? 'sıradaki corpse' : 'corpse başına'} ortalama ${signed(net)}</p>
+    <p>Bir Vanguard corpse ortalama <b>${coins(c.ev)}</b> verir, anahtar <b>${coins(cost)}</b>. ${net > 0 && plain < 0
+    ? `Ama kâr Shattered Locket ve Frostbitten Dye'a bağlı: ikisi çıkmazsa (corpse'ların ${pct(1 - rare, 1)}'i) ortalama <b class="neg">${signed(plain)}</b>.`
+    : `Shattered Locket ve Frostbitten Dye'ı hiç saymasan ortalama <b class="${cls(plain)}">${signed(plain)}</b>.`}</p>
+    ${pity.top ? `<p>RNG Meter'da en iyi seçimle (<b>${esc(vgName(pity.top.id))}</b>) uzun vadede corpse başına ortalama <b class="${cls(pity.base + pity.top.best)}">${signed(pity.base + pity.top.best)}</b>${net <= 0 && pity.base + pity.top.best > 0 ? ', yani çok corpse açarsan değer' : ''}.</p>` : ''}
+    <div class="stats">
+      ${stat('Beklenen loot', coins(c.ev))}
+      ${stat('Anahtar maliyeti', coins(cost), '', save ? `${coins(key)} × (1 − ${pct(save, 0)} Resourceful)` : '')}
+      ${stat('Ortalama kâr', signed(net), cls(net))}
+      ${stat('Getiri', `${net < 0 ? '−' : '+'}${pct(Math.abs(net / cost), 1)}`, cls(net))}
+      ${stat('Tipik corpse (medyan)', coins(vgMedian(c)), '', 'Corpse\'ların yarısı bundan az, yarısı bundan çok verir.')}
+      ${stat('Anahtar en fazla', coins(c.ev / (1 - save)), '', 'Skeleton Key bu fiyatın altındaysa açmak ortalamada kârlı.')}
+    </div>
+    ${missing.length ? `<p class="warn">Fiyatı bulunamadığı için 0 sayılan: ${esc(missing.join(', '))}.</p>` : ''}
+  </div>`;
+
+  const luck = `<div class="card calc"><h3>Kârda kapama ihtimali</h3>
+    <p class="muted small">Ortalama uzun vadede doğrudur; az corpse açınca şans belirler. Bu kadar corpse açınca toplam loot'un anahtar parasını çıkarma ihtimali:</p>
+    <div class="stats">${[1, 5, 10, 25, 50, 100].map((n) => stat(`${n} corpse`, pct(vgWinChance(c, n, cost), 1), '', `Anahtarlar: ${coins(cost * n)}, beklenen loot: ${coins(c.ev * n)}`)).join('')}</div></div>`;
+
+  // Every crystal has the same weight, so only how many are found matters.
+  const byCount = VG_CRYSTALS.map((_, i) => i).concat(VG_CRYSTALS.length).map((n) => {
+    const x = n === own ? c : vgCalc(Object.fromEntries(VG_CRYSTALS.filter((id) => id !== S.vgMeter).concat(VG_CRYSTALS.includes(S.vgMeter) ? [S.vgMeter] : []).slice(0, n).map((id) => [id, true])));
+    return { n, x, net: x.ev - cost };
+  });
+  const crystals = `<div class="card calc"><h3>Crystal'ların etkisi</h3>
+    <div class="table-wrap"><table><thead><tr><th>Sende olan crystal</th><th class="num">Toplam ağırlık</th><th class="num">Beklenen loot</th><th class="num">Ortalama kâr</th><th class="num">0 crystal'a göre</th></tr></thead><tbody>
+    ${byCount.map((r) => `<tr class="${r.n === own ? 'now' : ''}"><td>${r.n} / ${VG_CRYSTALS.length}${r.n === own ? ' (sen)' : ''}</td><td class="num">${fmtInt(r.x.total)}</td><td class="num">${coins(r.x.ev)}</td><td class="num ${cls(r.net)}">${signed(r.net)}</td><td class="num">${r.n ? signed(r.x.ev - byCount[0].x.ev) : '—'}</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="muted small">Crystal'lar satılamadığı için 0 coin sayılır. Beşinin ağırlığı aynı (120), o yüzden hangisi olduğu değil kaç tane olduğu önemli.</p></div>`;
+
+  const keys = [['buy', 'Satın al'], ['forge', 'Forgela (malzemeler)'], ['own', 'Elindekini satmak yerine aç']];
+  const keyTable = `<div class="card calc"><h3>Anahtar hesabı</h3>
+    <div class="table-wrap"><table><thead><tr><th>Skeleton Key</th><th class="num">Maliyet</th>${save ? '<th class="num">Resourceful ile</th>' : ''}<th class="num">Ortalama kâr</th></tr></thead><tbody>
+    ${keys.map(([k, label]) => {
+    const v = costs[k];
+    const n = v == null ? null : c.ev - v * (1 - save);
+    return `<tr class="${k === S.vgKey ? 'now' : ''}"><td>${label}${k === 'buy' ? thinTag(VG_KEY, true) : ''}</td><td class="num">${coins(v)}</td>${save ? `<td class="num">${coins(v == null ? null : v * (1 - save))}</td>` : ''}<td class="num ${cls(n)}">${n == null ? '—' : signed(n)}</td></tr>`;
+  }).join('')}
+    </tbody></table></div></div>`;
+
+  const rows = [...c.drops].sort((a, b) => b.avg - a.avg || (b.weight || 0) - (a.weight || 0)).map((x) => {
+    const gone = x.weight === 0;
+    const where = x.crystal ? 'satılamaz' : x.sale.where === 'npc' ? 'NPC' : x.sale.where === 'ah' ? 'AH' : x.sale.where === 'bazaar' ? 'Bazaar' : '?';
+    return `<tr class="${gone ? 'off' : ''}"><td>${esc(vgName(x.id))}${x.count > 1 ? ` ×${x.count}` : ''}${gone ? ' <span class="tag">sende var, çıkmaz</span>' : ''}${x.sure ? ' <span class="tag pos">meter dolu</span>' : ''}${x.crystal ? '' : thinTag(x.id)}</td>
+      <td class="num">${x.weight == null ? '—' : Number.isInteger(x.weight) ? x.weight : x.weight.toFixed(1)}</td>
+      <td class="num">${gone ? '—' : pct(x.p, x.p < 0.001 ? 3 : 2)}</td>
+      <td class="num">${gone ? '—' : pct(x.once)}</td>
+      <td class="num">${x.crystal ? '0' : coins(x.sale.net)}</td>
+      <td><span class="tag">${where}</span></td>
+      <td class="num">${coins(x.value)}</td>
+      <td class="num">${coins(x.avg)}</td>
+      <td class="num">${pct(c.ev ? x.avg / c.ev : 0, 1)}</td></tr>`;
+  }).join('');
+  const table = `<div class="card calc"><h3>Drop drop hesap</h3>
+    <div class="table-wrap"><table><thead><tr><th>Drop</th><th class="num" title="Wiki'deki loot ağırlığı.">Ağırlık</th><th class="num" title="Tek roll'da çıkma şansı.">Roll şansı</th><th class="num" title="Bir corpse'ta en az bir kez çıkma şansı.">Corpse şansı</th><th class="num" title="Vergi ve AH ücreti düşülmüş, 1 adet.">Birim fiyat (net)</th><th>Nereye</th><th class="num">Çıkınca</th><th class="num" title="Çıkınca getirdiği × corpse başına ortalama kaç kez çıktığı.">Corpse başına katkı</th><th class="num">Pay</th></tr></thead>
+    <tbody>${rows}</tbody><tfoot><tr><td><b>Toplam</b></td><td class="num">${fmtInt(c.total)}</td><td colspan="5"></td><td class="num"><b>${coins(c.ev)}</b></td><td class="num">%100</td></tr></tfoot></table></div></div>`;
+
+  const dec = (v) => v.toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+  const perRoll = c.drops.reduce((s, x) => s + x.p * x.value, 0);
+  const how = `<div class="card calc"><h3>Hesap nasıl yapılıyor</h3><ol>
+    <li>Bir corpse 5–8 roll verir (ortalama 6,5)${c.extra ? `; senin ${pct(c.extra, 1)} fazladan roll ihtimalinle ortalama <b>${dec(c.avgRolls)}</b>` : ''}.</li>
+    <li>Bir dropun roll şansı = ağırlığı ÷ toplam ağırlık (<b>${fmtInt(c.total)}</b>; crystal'sız 3.515, ${own} crystal sende). Her roll'un 10.000'de 1 ihtimalle yerini Frostbitten Dye alır.</li>
+    <li>Bir roll ortalama <b>${coins(perRoll)}</b> eder. ${c.full
+    ? `RNG Meter dolu: bir roll kesin ${esc(vgName(S.vgMeter))}, kalan ${dec(c.avgRolls - 1)} roll normal → <b>${coins(c.ev)}</b>.`
+    : `${coins(perRoll)} × ${dec(c.avgRolls)} roll = <b>${coins(c.ev)}</b>.`}</li>
+    ${c.need && !c.full ? `<li>RNG Meter ${pct(c.fill, 1)} dolu: ${esc(vgName(S.vgMeter))} ağırlığı ×${(1 + 2 * c.fill).toFixed(2)}.</li>` : ''}
+    <li>Anahtar ${coins(key)}${save ? ` × (1 − ${pct(save, 0)} Resourceful) = ${coins(cost)}` : ''}. Kâr = ${coins(c.ev)} − ${coins(cost)} = <b class="${cls(net)}">${signed(net)}</b>.</li>
+    </ol>
+    <p class="muted small">Coin'e çevrilmeyenler: corpse başına 25.000–50.000 Glacite Powder, 5.000 HotM XP, 25.000 Frozen Corpse RNG Meter XP. Hesapta olmayan: Dead Man's Chestplate (0.27.2'de eklendi, wiki'de Vanguard şansı yazmıyor; 100k'ya NPC'ye satılır, çıktıkça diğer dropların şansını biraz düşürür). Vanguard corpse'a gelene kadar harcanan süre de sayılmaz.</p>
+    <p class="muted small">Ağırlıklar ve roll sayıları: <a href="https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses" target="_blank" rel="noopener">Hypixel SkyBlock Wiki, Frozen Corpses</a> (2026-12-23). Fiyatlar güncel kayıttan, vergi ve AH ücretleri düşülmüş.</p></div>`;
+
+  body.innerHTML = verdict + pity.html + luck + crystals + keyTable + table + how;
+}
+
+// The Hypixel API has no RNG Meter value, but it counts the corpses looted per type. So the meter XP is typed
+// once, and every profile pull (Mito presses the button) adds the XP of the corpses looted since the last one.
+const VG_XP = { lapis: 500, umber: 2500, tungsten: 2500, vanguard: VG_METER_XP };
+// Corpses per type a Frozen Corpse Milestone needs (all of them), only the ones that add rolls.
+const VG_MILESTONES = [
+  ['7', { lapis: 1000, umber: 100, tungsten: 100, vanguard: 20 }], ['6', { lapis: 500, umber: 50, tungsten: 50, vanguard: 10 }],
+  ['5', { lapis: 250, umber: 25, tungsten: 25, vanguard: 5 }], ['4', { lapis: 100, umber: 10, tungsten: 10, vanguard: 1 }],
+  ['3', { lapis: 50, umber: 5, tungsten: 5 }], ['2', { lapis: 25, umber: 1, tungsten: 1 }], ['1', { lapis: 10 }],
+];
+function vgFromProfile(profile, member) {
+  const nodes = member?.skill_tree?.nodes?.mining ?? member?.mining_core?.nodes;
+  const gift = nodes?.gifts_from_the_departed;
+  if (Number.isFinite(gift)) S.vgGift = Math.min(100, gift);
+  const looted = member?.glacite_player_data?.corpses_looted;
+  if (!looted) return false;
+  const counts = Object.fromEntries(Object.keys(VG_XP).map((k) => [k, Number(looted[k]) || 0]));
+  S.vgMilestone = VG_MILESTONES.find(([, need]) => Object.entries(need).every(([k, n]) => counts[k] >= n))?.[0] || '0';
+  const prev = S.vgSeen;
+  let note = 'Başlangıç kaydedildi; bundan sonra açtığın corpse\'lar eklenecek.';
+  if (S.vgMod?.xpAt) note = 'milestone ve Gifts from the Departed güncellendi; pity moddan geliyor.'; // the mod counts the corpses itself
+  else if (prev && prev.profile === profile.profile_id) {
+    const more = Object.keys(VG_XP).map((k) => [k, Math.max(0, counts[k] - prev.counts[k])]).filter(([, n]) => n);
+    const each = (k) => VG_XP[k] * (1 + Math.floor(vgNum(S.vgPity, 10)) / 100);
+    const xp = more.reduce((t, [k, n]) => t + n * each(k), 0);
+    if (!more.length) note = 'Yeni corpse yok.';
+    else {
+      const before = vgNum(S.vgMeterXp, 1e9), need = VG_METER[S.vgMeter] || 0, vanguards = counts.vanguard - prev.counts.vanguard;
+      S.vgMeterXp = Math.round(before + xp);
+      note = `${more.map(([k, n]) => `${n} ${k[0].toUpperCase()}${k.slice(1)}`).join(', ')} → +${fmtInt(xp)} XP`;
+      // Full before the last Vanguard: that one gave the guaranteed drop and took its XP.
+      if (need && vanguards > 0 && S.vgMeterXp - each('vanguard') >= need) {
+        S.vgMeterXp -= need;
+        note += `; meter dolduğu için ${vgName(S.vgMeter)} çıkmış sayıldı (−${fmtInt(need)} XP)`;
+      }
+    }
+  }
+  S.vgSeen = { profile: profile.profile_id, counts, at: Date.now(), note };
+  $('[data-setting=vgGift]').value = S.vgGift;
+  $('[data-setting=vgMilestone]').value = S.vgMilestone;
+  $('[data-setting=vgMeterXp]').value = S.vgMeterXp;
+  return true;
+}
+function vgSyncStatus(text) {
+  const x = S.vgSeen;
+  $('#vgSync').textContent = text || (x
+    ? `Son çekim ${new Date(x.at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}: ${x.note}`
+    : S.vgMod?.xpAt ? '' // the mod's own line below says it
+    : 'Meter XP\'sini oyundaki RNG Meter menüsünden bir kez yaz, sonra bu butona bas. Sonraki her çekimde açtığın corpse\'ların XP\'si kendiliğinden eklenir.');
+}
+// `dropped`: the selected drop came before the meter was full, so the game set the meter back to 0.
+async function vgPull(dropped) {
+  if (!S.username || !S.apiKey) { vgSyncStatus('Önce "Profil ve ayarlar" sekmesine kullanıcı adını ve API anahtarını gir.'); return; }
+  const btns = document.querySelectorAll('[data-vg-pull]');
+  btns.forEach((b) => { b.disabled = true; }); vgSyncStatus('Profil çekiliyor…');
+  try {
+    const { profiles } = await getProfiles();
+    const p = profiles.find((x) => x.profile_id === S.profileId) || profiles.find((x) => x.selected) || profiles[0];
+    if (!vgFromProfile(p, p.members[fetchedProfiles.uuid])) throw new Error('Profilde corpse sayısı bulunamadı.');
+    if (dropped) {
+      S.vgMeterXp = 0;
+      S.vgSeen.note = 'Seçili drop çıktı, meter sıfırlandı.';
+      $('[data-setting=vgMeterXp]').value = 0;
+    }
+    save(); vgSyncStatus(); renderVanguard();
+  } catch (err) {
+    vgSyncStatus(err instanceof TypeError ? 'Hypixel\'e bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.' : err.message);
+  } finally {
+    btns.forEach((b) => { b.disabled = false; });
+  }
+}
+
+// The mod reads the RNG Meter and milestone menus, adds every corpse opened after that and sees the selected drop
+// come (RngMeter.java). It keeps them while this page is closed; the page asks here and takes over what is newer
+// than the last time, so a value typed by hand stays until the game has a newer one.
+const VG_MOD_DROPS = {
+  frostbittendye: VG_DYE, shatteredlocket: 'SHATTERED_PENDANT', cagedwisp: 'CAGED_WISP', skeletonkey: VG_KEY, frozenscute: 'FROZEN_SCUTE',
+  tungstenplate: 'TUNGSTEN_PLATE', umberplate: 'UMBER_PLATE', mithrilplate: 'MITHRIL_PLATE', tungstenkey: 'TUNGSTEN_KEY', umberkey: 'UMBER_KEY',
+  dwarvenosmetallicminis: 'DWARVEN_OS_METALLIC_MINIS', aquamarinecrystal: 'AQUAMARINE_CRYSTAL', citrinecrystal: 'CITRINE_CRYSTAL',
+  onyxcrystal: 'ONYX_CRYSTAL', opalcrystal: 'OPAL_CRYSTAL', peridotcrystal: 'PERIDOT_CRYSTAL', bluegoblinegg: 'GOBLIN_EGG_BLUE',
+  icecold: 'ENCHANTMENT_ICE_COLD_1', glaciteamalgamation: 'GLACITE_AMALGAMATION', refinedtungsten: 'REFINED_TUNGSTEN', refinedumber: 'REFINED_UMBER',
+  flawlessaquamarinegemstone: 'FLAWLESS_AQUAMARINE_GEM', flawlesscitrinegemstone: 'FLAWLESS_CITRINE_GEM',
+  flawlessonyxgemstone: 'FLAWLESS_ONYX_GEM', flawlessperidotgemstone: 'FLAWLESS_PERIDOT_GEM',
+};
+const VG_MOD_MS = 10 * 1000;
+function vgModStatus(live, old) {
+  const at = S.vgMod?.xpAt;
+  $('#vgMod').textContent = old ? 'Moddaki sürüm eski, pity gönderemiyor. Oyunda /kazanc update yaz.'
+    : at ? `Pity moddan geliyor${live ? '' : ' (oyun şu an kapalı)'}. Son değişiklik: ${new Date(at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}, ${fmtInt(S.vgMod.xp)} XP.`
+      : live ? 'Mod bağlı. Oyunda Frozen Corpses RNG Meter menüsünü bir kez aç, pity buraya kendiliğinden gelir.'
+        : 'Oyun mod ile açıkken pity, seçili drop ve milestone buraya kendiliğinden gelir.';
+}
+let vgModBusy = false;
+async function pullMeterFromMod() {
+  const open = $('#tab-vanguard').classList.contains('active');
+  if (vgModBusy || !(open || S.vgMod || S.keyPair)) return;
+  vgModBusy = true;
+  try {
+    const res = await fetch(`http://127.0.0.1:${MOD_PORT}/meter`, {
+      method: 'POST', body: 'MPC-METER 1', headers: { 'Content-Type': 'text/plain' }, cache: 'no-store', signal: AbortSignal.timeout(4000),
+    });
+    const text = await res.text();
+    if (!res.ok) { vgModStatus(false, text === 'not found'); return; }
+    const m = Object.fromEntries(text.split('\n').slice(1).map((l) => l.split('=')));
+    const last = S.vgMod || {};
+    const newer = (k) => Number(m[k]) > (last[k] || 0);
+    const set = (k, v) => { S[k] = v; $(`[data-setting=${k}]`).value = v; };
+    let changed = false;
+    if (newer('xpAt')) {
+      set('vgMeterXp', vgNum(m.xp, 1e9));
+      if (m.pity != null) set('vgPity', vgNum(m.pity, 10));
+      changed = true;
+    }
+    if (newer('dropAt')) { set('vgMeter', VG_MOD_DROPS[m.drop] || ''); changed = true; }
+    if (newer('milestoneAt')) { set('vgMilestone', String(vgNum(m.milestone, 7))); changed = true; }
+    if (changed) {
+      S.vgMod = { xp: Number(m.xp) || 0, ...Object.fromEntries(['xpAt', 'dropAt', 'milestoneAt'].map((k) => [k, Number(m[k]) || last[k] || 0])) };
+      save();
+      if (open) renderVanguard();
+    }
+    vgModStatus(true);
+  } catch { vgModStatus(false); } finally { vgModBusy = false; }
+}
+
+function vanguardEvents() {
+  vgModStatus(false);
+  pullMeterFromMod();
+  setInterval(pullMeterFromMod, VG_MOD_MS);
+  document.querySelectorAll('[data-vg-pull]').forEach((b) => b.addEventListener('click', () => vgPull(b.dataset.vgPull === 'drop')));
+
+  $('#tab-vanguard').addEventListener('change', (ev) => {
+    const id = ev.target.dataset.vgCrystal;
+    if (!id) return;
+    S.vgCrystals = { ...S.vgCrystals, [id]: ev.target.checked };
+    save(); renderVanguard();
+  });
+  $('#vgCrystals').addEventListener('click', (ev) => {
+    const all = ev.target.dataset.vgAll;
+    if (all == null) return;
+    S.vgCrystals = all === '1' ? Object.fromEntries(VG_CRYSTALS.map((id) => [id, true])) : {};
+    save(); renderVanguard();
+  });
 }
 
 // ---------- Pet leveling ----------
@@ -3668,6 +4207,7 @@ function showTab(name, { render = true } = {}) {
     if (name === 'plan') renderPlanTab();
     if (name === 'pets') renderPets();
     if (name === 'shaft') renderShaft();
+    if (name === 'vanguard') { renderVanguard(); pullMeterFromMod(); }
   }
 }
 
@@ -3770,6 +4310,7 @@ function wire() {
   $('#minePlan').addEventListener('click', planClick);
   planPickEvents();
   shaftEvents();
+  vanguardEvents();
   planAllowEvents();
   $('#mineForge').addEventListener('change', (ev) => { if (ev.target.id === 'forgeNotify') setForgeNotify(ev.target.checked); });
   // Checked every 20 s; the "Kalan" column is refreshed with it.
@@ -3862,7 +4403,7 @@ async function main() {
   // NPC prices come in a separate file: once loaded, the forge tables compare them too.
   loadNpc().then((n) => { if (n) refreshAll(); });
   // Tables are filled now (some tabs load market data first): put the page back where it was.
-  if (['npc', 'craft', 'sellcraft', 'mine', 'plan'].includes(activeTab())) { try { await loadExtra(); } catch { /* tab shows it */ } }
+  if (['npc', 'craft', 'sellcraft', 'mine', 'plan', 'vanguard'].includes(activeTab())) { try { await loadExtra(); } catch { /* tab shows it */ } }
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   scrollTo(0, V.scroll[activeTab()] || 0);
   if (V.detail && recipes.some((r) => r.id === V.detail)) openDetail(V.detail);

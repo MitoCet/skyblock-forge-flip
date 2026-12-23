@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261223a">
+  <link rel="stylesheet" href="css/style.css?v=20261223d">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261223b" defer></script>
+  <script src="js/app.js?v=20261223d" defer></script>
 </head>
 <body>
   <header class="top">
@@ -27,6 +27,7 @@
     <button class="tab" data-tab="plan">Forge planı</button>
     <button class="tab" data-tab="pets">Pet leveling</button>
     <button class="tab" data-tab="shaft">Mineshaft</button>
+    <button class="tab" data-tab="vanguard">Vanguard corpse</button>
     <button class="tab" data-tab="settings">Profil ve ayarlar</button>
   </nav>
 
@@ -490,6 +491,73 @@
         <div class="table-wrap"><table id="shaftTable"></table></div>
         <p class="muted small">Moda gönder çalışmazsa (oyun kapalı ya da tarayıcı izin vermedi): <b>Mod için kopyala</b>'ya bas, oyunda <b>/kazanc mineshaft yukle</b> yaz. Mod sadece bu bilgisayardan (127.0.0.1) ve sadece bu siteden gelen ayarı alır.</p>
       </div>
+    </section>
+
+    <section id="tab-vanguard" class="panel">
+      <div class="live">
+        <button class="primary live-btn" type="button">Güncel fiyatları çek</button>
+        <label class="check" title="Auction House'un tüm ilanlarını indirir; Shattered Locket, Caged Wisp ve Frostbitten Dye sadece AH'ta."><input type="checkbox" data-setting="liveAh"> AH'ı da yenile (yavaş)</label>
+        <span class="live-status muted small"></span>
+      </div>
+      <div class="card calc">
+        <h3>Sende olan crystal'lar</h3>
+        <p class="muted small">Sende olan crystal corpse'tan bir daha çıkmaz; yeri diğer droplara kalır, yani hepsinin şansı artar (wiki: Crystal Locking). Crystal'ı Perfect gemstone forgelayıp harcarsan tekrar çıkabilir. Sende olanları işaretle:</p>
+        <div class="vg-crystals" id="vgCrystals"></div>
+        <div class="seg" role="radiogroup" aria-label="RNG Meter başlangıcı">
+          <label><input type="radio" name="vgFrom" value="mine" data-setting="vgFrom"> Benim pity'me göre</label>
+          <label><input type="radio" name="vgFrom" value="zero" data-setting="vgFrom"> 0'dan başlasam</label>
+        </div>
+        <div class="live">
+          <button class="primary" type="button" data-vg-pull="xp">Pity'yi API'den güncelle</button>
+          <button class="ghost" type="button" data-vg-pull="drop" title="Meter dolmadan seçili drop çıkınca oyun meter'ı 0'a çeker. Mod açıkken buna gerek yok, kendisi görür.">Seçili drop çıktı (sıfırla)</button>
+          <span id="vgSync" class="muted small"></span>
+        </div>
+        <p id="vgMod" class="small" role="status"></p>
+        <div class="controls">
+          <label>Skeleton Key
+            <select data-setting="vgKey">
+              <option value="buy">Satın alıyorum</option>
+              <option value="forge">Forgeluyorum (malzeme fiyatı)</option>
+              <option value="own">Elimde var (satsam ne eder)</option>
+            </select>
+          </label>
+          <label title="HotM perki: her seviye +%0,2 ihtimalle 1 roll fazla.">Gifts from the Departed <input type="number" min="0" max="100" step="1" data-setting="vgGift"></label>
+          <label title="Oyundaki Frozen Corpse Milestones. Moddan ya da API'den kendiliğinden gelir, elle de değiştirebilirsin.">Corpse Milestone
+            <select data-setting="vgMilestone">
+              <option value="0">Yok</option>
+              <option value="1">I</option>
+              <option value="2">II</option>
+              <option value="3">III (+%10 roll)</option>
+              <option value="4">IV (+%10 roll)</option>
+              <option value="5">V (+%10 roll)</option>
+              <option value="6">VI (+%20 roll)</option>
+              <option value="7">VII (+%20 roll)</option>
+            </select>
+          </label>
+          <label title="Researcher Beryl'in Essence Shop perki: her seviye %1 ihtimalle anahtar harcanmaz.">Resourceful (0–5) <input type="number" min="0" max="5" step="1" data-setting="vgResource"></label>
+          <label>RNG Meter'da seçili <select id="vgMeter" data-setting="vgMeter"></select></label>
+          <label title="Meter'da birikmiş Frozen Corpse XP.">Meter XP'si <input type="number" min="0" step="500" data-setting="vgMeterXp"></label>
+          <label title="Daemon Shard attribute'u: her seviye meter XP'sini %1 artırır.">Pity attribute (0–10) <input type="number" min="0" max="10" step="1" data-setting="vgPity"></label>
+          <label title="İki Vanguard corpse arasında açtığın diğer corpse'lardan gelen meter XP'si: Lapis 500, Tungsten/Umber 2.500.">Arada gelen XP <input type="number" min="0" step="500" data-setting="vgOtherXp"></label>
+        </div>
+        <div class="controls">
+          <label>Bazaar satışı
+            <select data-setting="sellMode">
+              <option value="offer">Sell offer</option>
+              <option value="instant">Anında satış</option>
+            </select>
+          </label>
+          <label>Alış
+            <select data-setting="buyMode">
+              <option value="instant">Anında alım</option>
+              <option value="order">Buy order</option>
+            </select>
+          </label>
+          <label class="check"><input data-setting="vgOmelette" type="checkbox"> Drill'de Blue Cheese Goblin Omelette var</label>
+          <label class="check" title="NPC'ye satışta vergi yoktur. Bütün sekmelerde aynı ayar."><input data-setting="scNpc" type="checkbox"> NPC'ye satmayı da hesaba kat</label>
+        </div>
+      </div>
+      <div id="vgBody"><div class="empty">Yükleniyor…</div></div>
     </section>
 
     <section id="tab-settings" class="panel">

@@ -195,3 +195,22 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 /* API key between the site and the mod */
 .key-share { display: flex; flex-wrap: wrap; gap: 8px; }
 .key-share button { flex: 1 1 120px; }
+
+/* Vanguard corpse tab */
+.vg-verdict { border-left: 4px solid var(--border); margin-bottom: 12px; }
+.vg-verdict.good { border-left-color: var(--good); }
+.vg-verdict.bad { border-left-color: var(--bad); }
+.vg-verdict .big { font-size: 20px; font-weight: 600; margin: 0; }
+.vg-verdict p { margin: 0; }
+.vg-verdict .stats { margin-top: 0; }
+.vg-crystals { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.vg-gap { margin-top: 12px; }
+#vgBody .calc td, #vgBody .calc th { padding: 6px 10px; }
+#vgBody tr.off td { opacity: .5; }
+#vgBody tr.now td { background: var(--surface-2); font-weight: 600; }
+#vgBody ol { margin: 0; padding-left: 20px; }
+#vgBody ol li { margin: 4px 0; }
+#tab-vanguard input[type=number] { width: 130px; }
+#tab-vanguard .seg { align-self: flex-start; margin-bottom: 0; }
+.vg-meter th { white-space: normal; vertical-align: bottom; }
+.vg-meter td:first-child { white-space: nowrap; }
