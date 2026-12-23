@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261223c">
+  <link rel="stylesheet" href="css/style.css?v=20261223d">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261223c" defer></script>
+  <script src="js/app.js?v=20261223d" defer></script>
 </head>
 <body>
   <header class="top">
@@ -509,9 +509,10 @@
         </div>
         <div class="live">
           <button class="primary" type="button" data-vg-pull="xp">Pity'yi API'den güncelle</button>
-          <button class="ghost" type="button" data-vg-pull="drop" title="Meter dolmadan seçili drop çıkınca oyun meter'ı 0'a çeker; API bunu göstermez.">Seçili drop çıktı (sıfırla)</button>
+          <button class="ghost" type="button" data-vg-pull="drop" title="Meter dolmadan seçili drop çıkınca oyun meter'ı 0'a çeker. Mod açıkken buna gerek yok, kendisi görür.">Seçili drop çıktı (sıfırla)</button>
           <span id="vgSync" class="muted small"></span>
         </div>
+        <p id="vgMod" class="small" role="status"></p>
         <div class="controls">
           <label>Skeleton Key
             <select data-setting="vgKey">
@@ -521,11 +522,16 @@
             </select>
           </label>
           <label title="HotM perki: her seviye +%0,2 ihtimalle 1 roll fazla.">Gifts from the Departed <input type="number" min="0" max="100" step="1" data-setting="vgGift"></label>
-          <label>Corpse Milestone
+          <label title="Oyundaki Frozen Corpse Milestones. Moddan ya da API'den kendiliğinden gelir, elle de değiştirebilirsin.">Corpse Milestone
             <select data-setting="vgMilestone">
-              <option value="0">III'ten düşük</option>
-              <option value="3">III – V (+%10 roll)</option>
-              <option value="6">VI ve üstü (+%20 roll)</option>
+              <option value="0">Yok</option>
+              <option value="1">I</option>
+              <option value="2">II</option>
+              <option value="3">III (+%10 roll)</option>
+              <option value="4">IV (+%10 roll)</option>
+              <option value="5">V (+%10 roll)</option>
+              <option value="6">VI (+%20 roll)</option>
+              <option value="7">VII (+%20 roll)</option>
             </select>
           </label>
           <label title="Researcher Beryl'in Essence Shop perki: her seviye %1 ihtimalle anahtar harcanmaz.">Resourceful (0–5) <input type="number" min="0" max="5" step="1" data-setting="vgResource"></label>

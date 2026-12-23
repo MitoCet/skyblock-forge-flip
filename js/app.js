@@ -42,6 +42,7 @@ const DEFAULTS = {
   shaftInfo: null, // last pasted Mining Cat /shafts message: { at, rows: { CODE: { fine, mh } } }
   vgCrystals: {}, // Vanguard corpse tab: gemstone crystals already found, they leave the loot pool
   vgSeen: null, // { profile, counts, at, note }: corpses looted at the last profile pull, what came since is added to vgMeterXp
+  vgMod: null, // { xpAt, dropAt, milestoneAt }: times of what was last taken over from the mod (pullMeterFromMod)
   vgKey: 'buy', vgGift: 0, vgOmelette: false, vgMilestone: '0', vgResource: 0, vgMeter: '', vgMeterXp: 0, vgFrom: 'mine', vgPity: 0, vgOtherXp: 0,
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
@@ -3532,7 +3533,7 @@ const pct = (p, d = 2) => `%${(p * 100).toFixed(d)}`;
 const vgStored = () => (S.vgFrom === 'zero' ? 0 : vgNum(S.vgMeterXp, 1e9));
 function vgCalc(found, meter = S.vgMeter, stored = vgStored()) {
   const gift = Math.floor(vgNum(S.vgGift, 100));
-  const extra = (gift + (gift && S.vgOmelette ? 1 : 0)) * 0.002 + (S.vgMilestone === '6' ? 0.2 : S.vgMilestone === '3' ? 0.1 : 0);
+  const extra = (gift + (gift && S.vgOmelette ? 1 : 0)) * 0.002 + (S.vgMilestone >= 6 ? 0.2 : S.vgMilestone >= 3 ? 0.1 : 0);
   // Roll count -> chance; the extra roll comes on top of 5-8.
   const rolls = new Map();
   for (const n of VG_ROLLS) {
@@ -3877,7 +3878,11 @@ async function renderVanguard() {
 // once, and every profile pull (Mito presses the button) adds the XP of the corpses looted since the last one.
 const VG_XP = { lapis: 500, umber: 2500, tungsten: 2500, vanguard: VG_METER_XP };
 // Corpses per type a Frozen Corpse Milestone needs (all of them), only the ones that add rolls.
-const VG_MILESTONES = [['6', { lapis: 500, umber: 50, tungsten: 50, vanguard: 10 }], ['3', { lapis: 50, umber: 5, tungsten: 5 }]];
+const VG_MILESTONES = [
+  ['7', { lapis: 1000, umber: 100, tungsten: 100, vanguard: 20 }], ['6', { lapis: 500, umber: 50, tungsten: 50, vanguard: 10 }],
+  ['5', { lapis: 250, umber: 25, tungsten: 25, vanguard: 5 }], ['4', { lapis: 100, umber: 10, tungsten: 10, vanguard: 1 }],
+  ['3', { lapis: 50, umber: 5, tungsten: 5 }], ['2', { lapis: 25, umber: 1, tungsten: 1 }], ['1', { lapis: 10 }],
+];
 function vgFromProfile(profile, member) {
   const nodes = member?.skill_tree?.nodes?.mining ?? member?.mining_core?.nodes;
   const gift = nodes?.gifts_from_the_departed;
@@ -3888,7 +3893,8 @@ function vgFromProfile(profile, member) {
   S.vgMilestone = VG_MILESTONES.find(([, need]) => Object.entries(need).every(([k, n]) => counts[k] >= n))?.[0] || '0';
   const prev = S.vgSeen;
   let note = 'Başlangıç kaydedildi; bundan sonra açtığın corpse\'lar eklenecek.';
-  if (prev && prev.profile === profile.profile_id) {
+  if (S.vgMod?.xpAt) note = 'milestone ve Gifts from the Departed güncellendi; pity moddan geliyor.'; // the mod counts the corpses itself
+  else if (prev && prev.profile === profile.profile_id) {
     const more = Object.keys(VG_XP).map((k) => [k, Math.max(0, counts[k] - prev.counts[k])]).filter(([, n]) => n);
     const each = (k) => VG_XP[k] * (1 + Math.floor(vgNum(S.vgPity, 10)) / 100);
     const xp = more.reduce((t, [k, n]) => t + n * each(k), 0);
@@ -3938,7 +3944,62 @@ async function vgPull(dropped) {
   }
 }
 
+// The mod reads the RNG Meter and milestone menus, adds every corpse opened after that and sees the selected drop
+// come (RngMeter.java). It keeps them while this page is closed; the page asks here and takes over what is newer
+// than the last time, so a value typed by hand stays until the game has a newer one.
+const VG_MOD_DROPS = {
+  frostbittendye: VG_DYE, shatteredlocket: 'SHATTERED_PENDANT', cagedwisp: 'CAGED_WISP', skeletonkey: VG_KEY, frozenscute: 'FROZEN_SCUTE',
+  tungstenplate: 'TUNGSTEN_PLATE', umberplate: 'UMBER_PLATE', mithrilplate: 'MITHRIL_PLATE', tungstenkey: 'TUNGSTEN_KEY', umberkey: 'UMBER_KEY',
+  dwarvenosmetallicminis: 'DWARVEN_OS_METALLIC_MINIS', aquamarinecrystal: 'AQUAMARINE_CRYSTAL', citrinecrystal: 'CITRINE_CRYSTAL',
+  onyxcrystal: 'ONYX_CRYSTAL', opalcrystal: 'OPAL_CRYSTAL', peridotcrystal: 'PERIDOT_CRYSTAL', bluegoblinegg: 'GOBLIN_EGG_BLUE',
+  icecold: 'ENCHANTMENT_ICE_COLD_1', glaciteamalgamation: 'GLACITE_AMALGAMATION', refinedtungsten: 'REFINED_TUNGSTEN', refinedumber: 'REFINED_UMBER',
+  flawlessaquamarinegemstone: 'FLAWLESS_AQUAMARINE_GEM', flawlesscitrinegemstone: 'FLAWLESS_CITRINE_GEM',
+  flawlessonyxgemstone: 'FLAWLESS_ONYX_GEM', flawlessperidotgemstone: 'FLAWLESS_PERIDOT_GEM',
+};
+const VG_MOD_MS = 10 * 1000;
+function vgModStatus(live, old) {
+  const at = S.vgMod?.xpAt;
+  $('#vgMod').textContent = old ? 'Moddaki sürüm eski, pity gönderemiyor. Oyunda /kazanc update yaz.'
+    : at ? `Pity moddan geliyor${live ? '' : ' (oyun şu an kapalı)'}. Son değişiklik: ${new Date(at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}, ${fmtInt(S.vgMod.xp)} XP.`
+      : live ? 'Mod bağlı. Oyunda Frozen Corpses RNG Meter menüsünü bir kez aç, pity buraya kendiliğinden gelir.'
+        : 'Oyun mod ile açıkken pity, seçili drop ve milestone buraya kendiliğinden gelir.';
+}
+let vgModBusy = false;
+async function pullMeterFromMod() {
+  const open = $('#tab-vanguard').classList.contains('active');
+  if (vgModBusy || !(open || S.vgMod || S.keyPair)) return;
+  vgModBusy = true;
+  try {
+    const res = await fetch(`http://127.0.0.1:${MOD_PORT}/meter`, {
+      method: 'POST', body: 'MPC-METER 1', headers: { 'Content-Type': 'text/plain' }, cache: 'no-store', signal: AbortSignal.timeout(4000),
+    });
+    const text = await res.text();
+    if (!res.ok) { vgModStatus(false, text === 'not found'); return; }
+    const m = Object.fromEntries(text.split('\n').slice(1).map((l) => l.split('=')));
+    const last = S.vgMod || {};
+    const newer = (k) => Number(m[k]) > (last[k] || 0);
+    const set = (k, v) => { S[k] = v; $(`[data-setting=${k}]`).value = v; };
+    let changed = false;
+    if (newer('xpAt')) {
+      set('vgMeterXp', vgNum(m.xp, 1e9));
+      if (m.pity != null) set('vgPity', vgNum(m.pity, 10));
+      changed = true;
+    }
+    if (newer('dropAt')) { set('vgMeter', VG_MOD_DROPS[m.drop] || ''); changed = true; }
+    if (newer('milestoneAt')) { set('vgMilestone', String(vgNum(m.milestone, 7))); changed = true; }
+    if (changed) {
+      S.vgMod = { xp: Number(m.xp) || 0, ...Object.fromEntries(['xpAt', 'dropAt', 'milestoneAt'].map((k) => [k, Number(m[k]) || last[k] || 0])) };
+      save();
+      if (open) renderVanguard();
+    }
+    vgModStatus(true);
+  } catch { vgModStatus(false); } finally { vgModBusy = false; }
+}
+
 function vanguardEvents() {
+  vgModStatus(false);
+  pullMeterFromMod();
+  setInterval(pullMeterFromMod, VG_MOD_MS);
   document.querySelectorAll('[data-vg-pull]').forEach((b) => b.addEventListener('click', () => vgPull(b.dataset.vgPull === 'drop')));
 
   $('#tab-vanguard').addEventListener('change', (ev) => {
@@ -4145,7 +4206,7 @@ function showTab(name, { render = true } = {}) {
     if (name === 'plan') renderPlanTab();
     if (name === 'pets') renderPets();
     if (name === 'shaft') renderShaft();
-    if (name === 'vanguard') renderVanguard();
+    if (name === 'vanguard') { renderVanguard(); pullMeterFromMod(); }
   }
 }
 
