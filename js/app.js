@@ -41,8 +41,7 @@ const DEFAULTS = {
   shaftMin: {}, // Mineshaft tab: least Lapis corpses per mineshaft code (missing or -1 = not worth it)
   shaftInfo: null, // last pasted Mining Cat /shafts message: { at, rows: { CODE: { fine, mh } } }
   vgCrystals: {}, // Vanguard corpse tab: gemstone crystals already found, they leave the loot pool
-  vgSeen: null, // { profile, counts, at, note }: corpses looted at the last profile pull, what came since is added to vgMeterXp
-  vgMod: null, // { xpAt, dropAt, milestoneAt }: times of what was last taken over from the mod (pullMeterFromMod)
+  vgMod: null, // { xp, xpAt, dropAt, giftAt, … }: times of what was last taken over from the mod (pullMeterFromMod)
   vgKey: 'buy', vgGift: 0, vgOmelette: false, vgMilestone: '0', vgResource: 0, vgMeter: '', vgMeterXp: 0, vgFrom: 'mine', vgPity: 0, vgOtherXp: 0,
   forgeNotify: false, forgeNotified: {}, // notify when a forge is done; keys `${slot}:${start}` already notified
 };
@@ -3213,7 +3212,7 @@ async function fetchSacks() {
     S.forging = readForge(member);
     S.forgeAll = readForge(member, true);
     markDoneForges();
-    vgFromProfile(p, member);
+    vgFromProfile(member);
     save();
     const sacks = member?.inventory?.sacks_counts ?? member?.sacks_counts;
     if (!sacks) { renderMine(); renderPlanTab(); throw new Error('Sack bilgisi gelmedi. Oyunda SkyBlock Menu → Settings → API Settings\'ten Inventory API\'yi aç, birkaç dakika sonra tekrar dene.'); }
@@ -3300,7 +3299,7 @@ function applyProfile(profileId) {
   const m = readMining(member);
   S.profileId = profileId;
   S.auto = { slots: m.slots, qfLevel: m.qfLevel, hotmTier: m.tier, profileName: p.cute_name, fetchedAt: Date.now() };
-  vgFromProfile(p, member);
+  vgFromProfile(member);
   save();
   $('#profileStatus').textContent = `${p.cute_name}: HotM ${m.tier}, Quick Forge ${m.qfLevel}, ${m.slots} forge slotu.`;
   refreshAll();
@@ -3769,7 +3768,6 @@ async function renderVanguard() {
       return;
     }
   }
-  vgSyncStatus();
   const found = S.vgCrystals || {};
   $('#vgCrystals').innerHTML = VG_CRYSTALS.map((id) => `<label class="check"><input type="checkbox" data-vg-crystal="${id}"${found[id] ? ' checked' : ''}> ${esc(vgName(id))}</label>`).join('')
     + '<button class="ghost" type="button" data-vg-all="1">Hepsi var</button><button class="ghost" type="button" data-vg-all="0">Hiçbiri yok</button>';
@@ -3883,66 +3881,24 @@ const VG_MILESTONES = [
   ['5', { lapis: 250, umber: 25, tungsten: 25, vanguard: 5 }], ['4', { lapis: 100, umber: 10, tungsten: 10, vanguard: 1 }],
   ['3', { lapis: 50, umber: 5, tungsten: 5 }], ['2', { lapis: 25, umber: 1, tungsten: 1 }], ['1', { lapis: 10 }],
 ];
-function vgFromProfile(profile, member) {
+// Fills the tab from a profile that was fetched for something else; the mod fills the same (RngMeter.onProfile).
+function vgFromProfile(member) {
   const nodes = member?.skill_tree?.nodes?.mining ?? member?.mining_core?.nodes;
   const gift = nodes?.gifts_from_the_departed;
   if (Number.isFinite(gift)) S.vgGift = Math.min(100, gift);
+  const perks = member?.player_data?.perks;
+  if (perks) S.vgResource = Math.min(5, Number(perks.resourceful) || 0);
+  const crystals = member?.mining_core?.crystals;
+  if (crystals) {
+    S.vgCrystals = Object.fromEntries(VG_CRYSTALS.map((id) => [id, (crystals[id.toLowerCase()]?.state || 'NOT_FOUND') !== 'NOT_FOUND']));
+  }
+  $('[data-setting=vgGift]').value = S.vgGift;
+  $('[data-setting=vgResource]').value = S.vgResource;
   const looted = member?.glacite_player_data?.corpses_looted;
-  if (!looted) return false;
+  if (!looted) return;
   const counts = Object.fromEntries(Object.keys(VG_XP).map((k) => [k, Number(looted[k]) || 0]));
   S.vgMilestone = VG_MILESTONES.find(([, need]) => Object.entries(need).every(([k, n]) => counts[k] >= n))?.[0] || '0';
-  const prev = S.vgSeen;
-  let note = 'Başlangıç kaydedildi; bundan sonra açtığın corpse\'lar eklenecek.';
-  if (S.vgMod?.xpAt) note = 'milestone ve Gifts from the Departed güncellendi; pity moddan geliyor.'; // the mod counts the corpses itself
-  else if (prev && prev.profile === profile.profile_id) {
-    const more = Object.keys(VG_XP).map((k) => [k, Math.max(0, counts[k] - prev.counts[k])]).filter(([, n]) => n);
-    const each = (k) => VG_XP[k] * (1 + Math.floor(vgNum(S.vgPity, 10)) / 100);
-    const xp = more.reduce((t, [k, n]) => t + n * each(k), 0);
-    if (!more.length) note = 'Yeni corpse yok.';
-    else {
-      const before = vgNum(S.vgMeterXp, 1e9), need = VG_METER[S.vgMeter] || 0, vanguards = counts.vanguard - prev.counts.vanguard;
-      S.vgMeterXp = Math.round(before + xp);
-      note = `${more.map(([k, n]) => `${n} ${k[0].toUpperCase()}${k.slice(1)}`).join(', ')} → +${fmtInt(xp)} XP`;
-      // Full before the last Vanguard: that one gave the guaranteed drop and took its XP.
-      if (need && vanguards > 0 && S.vgMeterXp - each('vanguard') >= need) {
-        S.vgMeterXp -= need;
-        note += `; meter dolduğu için ${vgName(S.vgMeter)} çıkmış sayıldı (−${fmtInt(need)} XP)`;
-      }
-    }
-  }
-  S.vgSeen = { profile: profile.profile_id, counts, at: Date.now(), note };
-  $('[data-setting=vgGift]').value = S.vgGift;
   $('[data-setting=vgMilestone]').value = S.vgMilestone;
-  $('[data-setting=vgMeterXp]').value = S.vgMeterXp;
-  return true;
-}
-function vgSyncStatus(text) {
-  const x = S.vgSeen;
-  $('#vgSync').textContent = text || (x
-    ? `Son çekim ${new Date(x.at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}: ${x.note}`
-    : S.vgMod?.xpAt ? '' // the mod's own line below says it
-    : 'Meter XP\'sini oyundaki RNG Meter menüsünden bir kez yaz, sonra bu butona bas. Sonraki her çekimde açtığın corpse\'ların XP\'si kendiliğinden eklenir.');
-}
-// `dropped`: the selected drop came before the meter was full, so the game set the meter back to 0.
-async function vgPull(dropped) {
-  if (!S.username || !S.apiKey) { vgSyncStatus('Önce "Profil ve ayarlar" sekmesine kullanıcı adını ve API anahtarını gir.'); return; }
-  const btns = document.querySelectorAll('[data-vg-pull]');
-  btns.forEach((b) => { b.disabled = true; }); vgSyncStatus('Profil çekiliyor…');
-  try {
-    const { profiles } = await getProfiles();
-    const p = profiles.find((x) => x.profile_id === S.profileId) || profiles.find((x) => x.selected) || profiles[0];
-    if (!vgFromProfile(p, p.members[fetchedProfiles.uuid])) throw new Error('Profilde corpse sayısı bulunamadı.');
-    if (dropped) {
-      S.vgMeterXp = 0;
-      S.vgSeen.note = 'Seçili drop çıktı, meter sıfırlandı.';
-      $('[data-setting=vgMeterXp]').value = 0;
-    }
-    save(); vgSyncStatus(); renderVanguard();
-  } catch (err) {
-    vgSyncStatus(err instanceof TypeError ? 'Hypixel\'e bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.' : err.message);
-  } finally {
-    btns.forEach((b) => { b.disabled = false; });
-  }
 }
 
 // The mod reads the RNG Meter and milestone menus, adds every corpse opened after that and sees the selected drop
@@ -3963,7 +3919,7 @@ function vgModStatus(live, old) {
   $('#vgMod').textContent = old ? 'Moddaki sürüm eski, pity gönderemiyor. Oyunda /kazanc update yaz.'
     : at ? `Pity moddan geliyor${live ? '' : ' (oyun şu an kapalı)'}. Son değişiklik: ${new Date(at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}, ${fmtInt(S.vgMod.xp)} XP.`
       : live ? 'Mod bağlı. Oyunda Frozen Corpses RNG Meter menüsünü bir kez aç, pity buraya kendiliğinden gelir.'
-        : 'Oyun mod ile açıkken pity, seçili drop ve milestone buraya kendiliğinden gelir.';
+        : 'Oyun mod ile açıkken pity, seçili drop, milestone, crystal\'lar ve perkler buraya kendiliğinden gelir.';
 }
 let vgModBusy = false;
 async function pullMeterFromMod() {
@@ -3979,7 +3935,7 @@ async function pullMeterFromMod() {
     const m = Object.fromEntries(text.split('\n').slice(1).map((l) => l.split('=')));
     const last = S.vgMod || {};
     const newer = (k) => Number(m[k]) > (last[k] || 0);
-    const set = (k, v) => { S[k] = v; $(`[data-setting=${k}]`).value = v; };
+    const set = (k, v) => { S[k] = v; $(`[data-setting=${k}]`)[typeof v === 'boolean' ? 'checked' : 'value'] = v; };
     let changed = false;
     if (newer('xpAt')) {
       set('vgMeterXp', vgNum(m.xp, 1e9));
@@ -3988,8 +3944,15 @@ async function pullMeterFromMod() {
     }
     if (newer('dropAt')) { set('vgMeter', VG_MOD_DROPS[m.drop] || ''); changed = true; }
     if (newer('milestoneAt')) { set('vgMilestone', String(vgNum(m.milestone, 7))); changed = true; }
+    if (newer('giftAt')) { set('vgGift', vgNum(m.gift, 100)); changed = true; }
+    if (newer('resourcefulAt')) { set('vgResource', vgNum(m.resourceful, 5)); changed = true; }
+    if (newer('omeletteAt')) { set('vgOmelette', m.omelette === '1'); changed = true; }
+    for (const id of VG_CRYSTALS) {
+      const k = `crystal${id.replace('_CRYSTAL', '')}`;
+      if (newer(`${k}At`)) { S.vgCrystals = { ...S.vgCrystals, [id]: m[k] === '1' }; changed = true; }
+    }
     if (changed) {
-      S.vgMod = { xp: Number(m.xp) || 0, ...Object.fromEntries(['xpAt', 'dropAt', 'milestoneAt'].map((k) => [k, Number(m[k]) || last[k] || 0])) };
+      S.vgMod = { ...last, xp: Number(m.xp) || 0, ...Object.fromEntries(Object.entries(m).filter(([k]) => k.endsWith('At')).map(([k, v]) => [k, Number(v)])) };
       save();
       if (open) renderVanguard();
     }
@@ -4001,7 +3964,6 @@ function vanguardEvents() {
   vgModStatus(false);
   pullMeterFromMod();
   setInterval(pullMeterFromMod, VG_MOD_MS);
-  document.querySelectorAll('[data-vg-pull]').forEach((b) => b.addEventListener('click', () => vgPull(b.dataset.vgPull === 'drop')));
 
   $('#tab-vanguard').addEventListener('change', (ev) => {
     const id = ev.target.dataset.vgCrystal;
