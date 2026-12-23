@@ -503,6 +503,15 @@
         <h3>Sende olan crystal'lar</h3>
         <p class="muted small">Sende olan crystal corpse'tan bir daha çıkmaz; yeri diğer droplara kalır, yani hepsinin şansı artar (wiki: Crystal Locking). Crystal'ı Perfect gemstone forgelayıp harcarsan tekrar çıkabilir. Sende olanları işaretle:</p>
         <div class="vg-crystals" id="vgCrystals"></div>
+        <div class="seg" role="radiogroup" aria-label="RNG Meter başlangıcı">
+          <label><input type="radio" name="vgFrom" value="mine" data-setting="vgFrom"> Benim pity'me göre</label>
+          <label><input type="radio" name="vgFrom" value="zero" data-setting="vgFrom"> 0'dan başlasam</label>
+        </div>
+        <div class="live">
+          <button class="primary" type="button" data-vg-pull="xp">Pity'yi API'den güncelle</button>
+          <button class="ghost" type="button" data-vg-pull="drop" title="Meter dolmadan seçili drop çıkınca oyun meter'ı 0'a çeker; API bunu göstermez.">Seçili drop çıktı (sıfırla)</button>
+          <span id="vgSync" class="muted small"></span>
+        </div>
         <div class="controls">
           <label>Skeleton Key
             <select data-setting="vgKey">
@@ -522,6 +531,8 @@
           <label title="Researcher Beryl'in Essence Shop perki: her seviye %1 ihtimalle anahtar harcanmaz.">Resourceful (0–5) <input type="number" min="0" max="5" step="1" data-setting="vgResource"></label>
           <label>RNG Meter'da seçili <select id="vgMeter" data-setting="vgMeter"></select></label>
           <label title="Meter'da birikmiş Frozen Corpse XP.">Meter XP'si <input type="number" min="0" step="500" data-setting="vgMeterXp"></label>
+          <label title="Daemon Shard attribute'u: her seviye meter XP'sini %1 artırır.">Pity attribute (0–10) <input type="number" min="0" max="10" step="1" data-setting="vgPity"></label>
+          <label title="İki Vanguard corpse arasında açtığın diğer corpse'lardan gelen meter XP'si: Lapis 500, Tungsten/Umber 2.500.">Arada gelen XP <input type="number" min="0" step="500" data-setting="vgOtherXp"></label>
         </div>
         <div class="controls">
           <label>Bazaar satışı

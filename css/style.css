@@ -210,3 +210,7 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 #vgBody tr.now td { background: var(--surface-2); font-weight: 600; }
 #vgBody ol { margin: 0; padding-left: 20px; }
 #vgBody ol li { margin: 4px 0; }
+#tab-vanguard input[type=number] { width: 130px; }
+#tab-vanguard .seg { align-self: flex-start; margin-bottom: 0; }
+.vg-meter th { white-space: normal; vertical-align: bottom; }
+.vg-meter td:first-child { white-space: nowrap; }
