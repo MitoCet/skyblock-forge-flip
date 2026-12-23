@@ -14,6 +14,8 @@ const SERIES = ['--series-1', '--series-2', '--series-3', '--series-4', '--serie
 const DEFAULTS = {
   apiKey: '', username: '', profileId: '',
   apiKeySetAt: 0, apiKeyRejected: false, // when the key was entered; Hypixel said it is invalid
+  apiKeyRemovedAt: 0, // when the key was cleared by hand: the mod then brings back only a newer one
+  keyPair: '', // code of the pairing with the mod (keeps the key the same in both), '' = not paired
   auto: null, // { slots, qfLevel, hotmTier, profileName, fetchedAt }
   manualMode: false, slots: 2, qfLevel: 0, bzTax: 1.25,
   thinVolume: 1000, thinOrders: 5, // Bazaar items under these are marked "az işlem" (0 turns a limit off)
@@ -3306,6 +3308,7 @@ function setApiKey(key, setAt = Date.now()) {
   if (key !== S.apiKey) {
     S.apiKey = key;
     S.apiKeySetAt = key ? setAt : 0;
+    S.apiKeyRemovedAt = key ? 0 : Date.now();
     S.apiKeyRejected = false;
   }
   save(); renderKeyBanner();
@@ -3332,70 +3335,109 @@ function renderKeyBanner() {
 }
 
 // ---------- API key between the site and the mod ----------
-// Same computer only (127.0.0.1), game open. Site -> mod: posted, the mod saves it. Mod -> site: the mod
-// asks in chat [Ver] / [Verme] first; the site waits with a random code only this page knows
-// (KeyShare in the mod). The key is only ever in a request/answer body, never in an address or a log.
+// Keeps the key the same in both, by itself, while this page and the game are open on the same computer
+// (127.0.0.1). Pairing once: the mod asks in chat [Ver] / [Verme] and remembers this page's random code.
+// Then the page says every few seconds how its key stands (a hash and a time, not the key) and the mod
+// answers who hands over: a working key beats a missing or refused one, else the newer wins (KeyShare
+// in the mod). The key is only ever in a request/answer body, never in an address or a log.
+const KEY_SYNC_MS = 10 * 1000;
 const KEY_WAIT_MS = 75 * 1000; // a little longer than the mod's question stands (60 s)
 
-async function modKeyCall(path, body) {
-  const res = await fetch(`http://127.0.0.1:${MOD_PORT}/key${path}`, {
-    method: 'POST', body, headers: { 'Content-Type': 'text/plain' }, cache: 'no-store', signal: AbortSignal.timeout(4000),
+async function modKeyCall(path, code, ...lines) {
+  const res = await fetch(`http://127.0.0.1:${MOD_PORT}/key/${path}`, {
+    method: 'POST', body: ['MPC-KEY 1', code, ...lines].join('\n'), headers: { 'Content-Type': 'text/plain' },
+    cache: 'no-store', signal: AbortSignal.timeout(4000),
   });
   const text = await res.text();
   if (res.ok) return text;
   const known = {
     'not found': 'Moddaki sürüm eski, bu özellik yok. Oyunda <b>/kazanc update</b> yaz.',
-    'anahtar yok': 'Modda kayıtlı anahtar yok.',
     'oyunda degil': 'Mod oyunda soracak ama bir sunucuda değilsin. Hypixel\'e gir, sonra tekrar bas.',
     mesgul: 'Oyunda zaten cevaplanmamış bir soru var. Onu cevapla ya da 1 dk sonra tekrar bas.',
   };
   throw Object.assign(new Error(text), { html: known[text] || esc(text) });
 }
 
-function keyShareEvents() {
-  const btns = [$('#keyToMod'), $('#keyFromMod')];
-  const status = (html) => { $('#keyShareStatus').innerHTML = html; };
-  const run = (job) => async () => {
-    btns.forEach((b) => { b.disabled = true; });
-    try {
-      await job();
-    } catch (err) {
-      status(`<b class="neg">Olmadı.</b> ${err.html || 'Moda ulaşılamadı. Oyun açık mı? Tarayıcı yerel bağlantı izni sorarsa izin ver.'}`);
-    } finally {
-      btns.forEach((b) => { b.disabled = false; });
+const keyShareStatus = (html) => { $('#keyShareStatus').innerHTML = html; };
+function renderKeyPair() {
+  $('#keyPair').hidden = !!S.keyPair;
+  $('#keyUnpair').hidden = !S.keyPair;
+}
+
+let keySyncBusy = false;
+async function syncKeyWithMod(typed = false) {
+  // Not while the key is being typed: the field would change under the user's hands.
+  if (!S.keyPair || keySyncBusy || (!typed && document.activeElement === $('#apiKey'))) return;
+  keySyncBusy = true;
+  const code = S.keyPair, mine = S.apiKey, setAt = S.apiKeySetAt;
+  try {
+    const st = keyState();
+    const state = !mine ? 'none' : S.apiKeyRejected ? 'bad' : st.level === 'expired' ? 'old' : 'ok';
+    let hash = '-';
+    if (mine) {
+      const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mine));
+      hash = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
     }
-  };
+    const [head, key, at] = (await modKeyCall('sync', code, state, hash, mine ? setAt : S.apiKeyRemovedAt)).split('\n');
+    if (S.apiKey !== mine || S.keyPair !== code) return; // changed meanwhile: next round
+    if (head === 'ok gonder') {
+      await modKeyCall('put', code, mine, setAt);
+      keyShareStatus('<b class="pos">✓ Modla eşleşti.</b> Buradaki anahtar moda gönderildi.');
+    } else if (head === 'ok anahtar' && key) {
+      setApiKey(key, Number(at) || Date.now());
+      $('#apiKey').value = S.apiKey;
+      keyShareStatus('<b class="pos">✓ Modla eşleşti.</b> Moddaki anahtar buraya geldi.');
+    } else {
+      if (head === 'ok reddedildi') { S.apiKeyRejected = true; save(); renderKeyBanner(); } // Hypixel refused this very key
+      keyShareStatus('<b class="pos">✓ Modla eşleşti.</b> Anahtar kendiliğinden eşitlenir.');
+    }
+  } catch (err) {
+    if (err.message === 'eslesme yok') {
+      S.keyPair = ''; save(); renderKeyPair();
+      keyShareStatus('Mod bu tarayıcıyı tanımıyor. <b>Modla eşleştir</b>\'e tekrar bas.');
+    } else {
+      keyShareStatus(`<span class="muted">Modla eşleşti; ${err.html ? err.html : 'oyun açılınca eşitlenir.'}</span>`);
+    }
+  } finally {
+    keySyncBusy = false;
+  }
+}
 
-  $('#keyToMod').addEventListener('click', run(async () => {
-    setApiKey($('#apiKey').value.trim());
-    if (!S.apiKey) { status('Önce anahtarı yukarıya yaz ya da <b>Moddan al</b>\'a bas.'); return; }
-    if (keyState().level === 'expired') { status('<b class="neg">Bu anahtarın süresi dolmuş</b>, moda gönderilmedi. Önce yenisini yapıştır.'); return; }
-    status('<span class="muted">Gönderiliyor…</span>');
-    await modKeyCall('', `MPC-KEY 1\n${S.apiKey}\n${S.apiKeySetAt}`);
-    status('<b class="pos">✓ Moda gönderildi.</b> Mod anahtarı kaydetti.');
-  }));
-
-  $('#keyFromMod').addEventListener('click', run(async () => {
+async function pairWithMod() {
+  const btn = $('#keyPair');
+  btn.disabled = true;
+  try {
     const code = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    status('<span class="muted">Moda soruluyor…</span>');
-    await modKeyCall('/ask', code);
-    status('<b>Oyuna dön:</b> sohbette <b>[Ver]</b>\'e tıkla (T ile sohbeti aç). 1 dk bekliyor…');
+    keyShareStatus('<span class="muted">Moda soruluyor…</span>');
+    await modKeyCall('pair', code);
+    keyShareStatus('<b>Oyuna dön:</b> sohbette <b>[Ver]</b>\'e tıkla (T ile sohbeti aç). 1 dk bekliyor…');
     const end = Date.now() + KEY_WAIT_MS;
     let answer = 'ok bekle';
     while (answer === 'ok bekle' && Date.now() < end) {
       await new Promise((r) => { setTimeout(r, 1000); });
-      answer = await modKeyCall('/take', code);
+      answer = await modKeyCall('paired', code);
     }
-    const [head, key, setAt] = answer.split('\n');
-    if (head === 'ok hayir') { status('Oyunda <b>Verme</b> seçildi, anahtar alınmadı.'); return; }
-    if (head !== 'ok anahtar' || !key) { status('Oyunda 1 dk içinde cevap gelmedi. Tekrar <b>Moddan al</b>\'a bas.'); return; }
-    const at = Number(setAt) || 0; // 0: the mod doesn't know when it was entered
-    if (at && at + KEY_LIFE_MS <= Date.now()) { status('<b class="neg">Moddaki anahtarın süresi dolmuş</b>, alınmadı; sitedeki değişmedi.'); return; }
-    if (key === S.apiKey) { status('<b class="pos">✓</b> Moddaki anahtar sitedekiyle aynı.'); return; }
-    setApiKey(key, at || Date.now());
-    $('#apiKey').value = S.apiKey;
-    status('<b class="pos">✓ Anahtar moddan alındı</b> ve kaydedildi.');
-  }));
+    if (answer === 'ok hayir') { keyShareStatus('Oyunda <b>Verme</b> seçildi, eşleşmedi.'); return; }
+    if (answer !== 'ok eslesti') { keyShareStatus('Oyunda 1 dk içinde cevap gelmedi. Tekrar <b>Modla eşleştir</b>\'e bas.'); return; }
+    S.keyPair = code; save(); renderKeyPair();
+    await syncKeyWithMod();
+  } catch (err) {
+    keyShareStatus(`<b class="neg">Olmadı.</b> ${err.html || 'Moda ulaşılamadı. Oyun açık mı? Tarayıcı yerel bağlantı izni sorarsa izin ver.'}`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function keyShareEvents() {
+  $('#keyPair').addEventListener('click', pairWithMod);
+  $('#keyUnpair').addEventListener('click', () => {
+    modKeyCall('unpair', S.keyPair).catch(() => {}); // game closed: the code is forgotten here, so nobody can use it
+    S.keyPair = ''; save(); renderKeyPair();
+    keyShareStatus('Eşleşme kaldırıldı, anahtar artık paylaşılmıyor.');
+  });
+  renderKeyPair();
+  syncKeyWithMod();
+  setInterval(() => syncKeyWithMod(), KEY_SYNC_MS);
 }
 
 // ---------- settings UI ----------
@@ -3771,7 +3813,7 @@ function wire() {
     save(); refreshAll(); openDetail(detailId);
   });
   $('#fetchProfile').addEventListener('click', fetchProfile);
-  $('#apiKey').addEventListener('change', (ev) => setApiKey(ev.target.value.trim()));
+  $('#apiKey').addEventListener('change', (ev) => { setApiKey(ev.target.value.trim()); syncKeyWithMod(true); });
   keyShareEvents();
   $('#keyBanner').addEventListener('click', (ev) => {
     if (ev.target.dataset.go !== 'settings') return;
