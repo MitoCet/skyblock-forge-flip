@@ -127,6 +127,31 @@ const SHAFTS = [
 ];
 const SHAFT_NEVER = -1;
 const MOD_PORT = 47231; // same as MineshaftServer.PORT in the mod
+
+/** Has the browser let this site reach the game on this computer: granted / prompt / denied, null = it has no such permission. */
+async function modAccess() {
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try { return (await navigator.permissions.query({ name })).state; } catch { /* not known here: try the older name */ }
+  }
+  return null;
+}
+let modQueue = Promise.resolve();
+/**
+ * POST to the mod's listener. One at a time: Firefox (153+) asks before a site may reach this computer, and with two
+ * requests at once only the last one hears the answer (bug 2033408). While the browser asks, a request waits for the
+ * answer instead of giving up after 4 s, which would take the question away again.
+ */
+function modFetch(path, body) {
+  const call = modQueue.then(async () => {
+    const asking = (await modAccess()) === 'prompt';
+    const res = await fetch(`http://127.0.0.1:${MOD_PORT}/${path}`, {
+      method: 'POST', body, headers: { 'Content-Type': 'text/plain' }, cache: 'no-store', signal: AbortSignal.timeout(asking ? 60_000 : 4000),
+    });
+    return { ok: res.ok, text: await res.text() };
+  });
+  modQueue = call.catch(() => {});
+  return call;
+}
 const shaftMin = (code) => (Number.isInteger(S.shaftMin?.[code]) ? S.shaftMin[code] : SHAFT_NEVER);
 const shaftOptions = (v) => [[SHAFT_NEVER, 'Değmez'], [0, 'En az 0'], [1, 'En az 1'], [2, 'En az 2'], [3, 'En az 3'], [4, 'En az 4'],
   ...(v > 4 ? [[v, `En az ${v}`]] : [])]
@@ -222,11 +247,8 @@ function shaftEvents() {
     if (!quiet) status('<span class="muted">Gönderiliyor…</span>');
     try {
       // text/plain keeps it a simple request (no preflight); the mod answers only this site.
-      const res = await fetch(`http://127.0.0.1:${MOD_PORT}/mineshaft`, {
-        method: 'POST', body: shaftText(), headers: { 'Content-Type': 'text/plain' }, signal: AbortSignal.timeout(4000),
-      });
-      const text = await res.text();
-      if (!res.ok) throw new Error(text);
+      const { ok, text } = await modFetch('mineshaft', shaftText());
+      if (!ok) throw new Error(text);
       status(`${prefix}<b class="pos">✓ Moda gönderildi.</b> Oyunda sohbette 'Mineshaft ayarı siteden geldi' yazar.`);
     } catch (e) {
       if (quiet) { status(`${prefix}<span class="muted">Moda gönderilemedi (oyun kapalı olabilir); oyun açıkken <b>Moda gönder</b>'e bas.</span>`); return; }
@@ -3402,12 +3424,8 @@ const KEY_SYNC_MS = 10 * 1000;
 const KEY_WAIT_MS = 75 * 1000; // a little longer than the mod's question stands (60 s)
 
 async function modKeyCall(path, code, ...lines) {
-  const res = await fetch(`http://127.0.0.1:${MOD_PORT}/key/${path}`, {
-    method: 'POST', body: ['MPC-KEY 1', code, ...lines].join('\n'), headers: { 'Content-Type': 'text/plain' },
-    cache: 'no-store', signal: AbortSignal.timeout(4000),
-  });
-  const text = await res.text();
-  if (res.ok) return text;
+  const { ok, text } = await modFetch(`key/${path}`, ['MPC-KEY 1', code, ...lines].join('\n'));
+  if (ok) return text;
   const known = {
     'not found': 'Moddaki sürüm eski, bu özellik yok. Oyunda <b>/kazanc update</b> yaz.',
     'oyunda degil': 'Mod oyunda soracak ama bir sunucuda değilsin. Hypixel\'e gir, sonra tekrar bas.',
@@ -3996,17 +4014,26 @@ function vgModStatus(live, old) {
       : live ? 'Mod bağlı. Oyunda Frozen Corpses RNG Meter menüsünü bir kez aç, pity buraya kendiliğinden gelir.'
         : 'Oyun mod ile açıkken pity, seçili drop, milestone, crystal\'lar ve perkler buraya kendiliğinden gelir.';
 }
+/** The browser keeps this site from the game (a permission given without 'remember' ends by itself): say what to do. True = that is why. */
+async function vgModBlocked() {
+  const state = await modAccess();
+  if (state !== 'prompt' && state !== 'denied') return false;
+  $('#vgMod').innerHTML = `<b class="neg">Tarayıcı moda bağlanmaya izin vermiyor, pity güncellenemiyor.</b> ${state === 'prompt'
+    ? 'Adres çubuğunun altındaki soruda <b>kararımı hatırla</b> kutusunu işaretleyip <b>İzin ver</b>\'e bas; kutu işaretlenmezse izin bir süre sonra biter.'
+    : 'Adres çubuğunun solundaki izin simgesinden bu sitenin <b>bu cihazdaki uygulamalara</b> erişim engelini kaldır, sonra sayfayı yenile.'}`;
+  return true;
+}
 let vgModBusy = false;
 async function pullMeterFromMod() {
   const open = $('#tab-vanguard').classList.contains('active');
   if (vgModBusy || !(open || S.vgMod || S.keyPair)) return;
   vgModBusy = true;
+  // No answer yet: the browser may be asking for permission right now, so say so while it waits.
+  let slow = false;
+  const waiting = setTimeout(() => { slow = true; vgModBlocked(); }, 1500);
   try {
-    const res = await fetch(`http://127.0.0.1:${MOD_PORT}/meter`, {
-      method: 'POST', body: 'MPC-METER 1', headers: { 'Content-Type': 'text/plain' }, cache: 'no-store', signal: AbortSignal.timeout(4000),
-    });
-    const text = await res.text();
-    if (!res.ok) { vgModStatus(false, text === 'not found'); return; }
+    const { ok, text } = await modFetch('meter', 'MPC-METER 1');
+    if (!ok) { vgModStatus(false, text === 'not found'); return; }
     const m = Object.fromEntries(text.split('\n').slice(1).map((l) => l.split('=')));
     const last = S.vgMod || {};
     const newer = (k) => Number(m[k]) > (last[k] || 0);
@@ -4032,13 +4059,20 @@ async function pullMeterFromMod() {
       if (open) renderVanguard();
     }
     vgModStatus(true);
-  } catch { vgModStatus(false); } finally { vgModBusy = false; }
+  } catch {
+    // Refused at once while not blocked = nothing listens there: the game is closed.
+    if (!((slow || (await modAccess()) === 'denied') && await vgModBlocked())) vgModStatus(false);
+    if ((await modAccess()) === 'prompt' && !slow && S.vgMod) $('#vgMod').textContent += ' Oyun açıksa tarayıcının bu cihazdaki uygulamalara erişim iznini kontrol et.';
+  } finally { clearTimeout(waiting); vgModBusy = false; }
 }
 
 function vanguardEvents() {
   vgModStatus(false);
   pullMeterFromMod();
   setInterval(pullMeterFromMod, VG_MOD_MS);
+  // Also once the opened tab is known, and whenever the page is looked at again (browsers slow hidden pages down).
+  setTimeout(pullMeterFromMod, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pullMeterFromMod(); });
 
   $('#tab-vanguard').addEventListener('change', (ev) => {
     const id = ev.target.dataset.vgCrystal;
