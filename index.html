@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261224c">
+  <link rel="stylesheet" href="css/style.css?v=20261224f">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261224c" defer></script>
+  <script src="js/corpses.js?v=20261224f" defer></script>
+  <script src="js/history.js?v=20261224f" defer></script>
+  <script src="js/app.js?v=20261224f" defer></script>
 </head>
 <body>
   <header class="top">
@@ -28,6 +30,7 @@
     <button class="tab" data-tab="pets">Pet leveling</button>
     <button class="tab" data-tab="shaft">Mineshaft</button>
     <button class="tab" data-tab="vanguard">Vanguard corpse</button>
+    <button class="tab" data-tab="history">Geçmiş</button>
     <button class="tab" data-tab="settings">Profil ve ayarlar</button>
   </nav>
 
@@ -336,7 +339,7 @@
       </div>
       <div class="live">
         <button id="mineSackBtn" class="primary sack-btn" type="button">Sack'lerden çek</button>
-        <span id="mineSackStatus" class="muted small sack-status">Tungsten, Umber, Glacite, Mithril, Titanium, Hard Stone, Refined Mineral, Glossy Gemstone, Suspicious Scrap ve gemstone adetlerini profilindeki sack'lerden doldurur; Refined, Plate ve corpse droplarını sack'ler yanında envanter, ender chest ve storage'dan da sayar; forgede olan Refined, Plate, Glacite Amalgamation ve Perfect gemstone'ları da gösterir.</span>
+        <span id="mineSackStatus" class="muted small sack-status">Tungsten, Umber, Glacite, Mithril, Titanium, Hard Stone, Refined Mineral, Glossy Gemstone, Suspicious Scrap ve gemstone adetlerini profilindeki sack'lerden doldurur; Refined, Plate ve dropları (corpse, fosil, Crystal Hollows, Dwarven Mines) sack'ler yanında envanter, ender chest ve storage'dan da sayar; forgede olan Refined, Plate, Glacite Amalgamation ve Perfect gemstone'ları da gösterir.</span>
       </div>
       <div class="seg" role="radiogroup" aria-label="Gösterilen">
         <label><input type="radio" name="mineView" value="all" data-setting="mineView"> Hepsi</label>
@@ -350,7 +353,11 @@
         <label><input type="radio" name="mineView" value="GEM" data-setting="mineView"> Gemstone</label>
         <label><input type="radio" name="mineView" value="COAL" data-setting="mineView"> Coal</label>
         <label><input type="radio" name="mineView" value="CORPSE" data-setting="mineView"> Corpse dropları</label>
+        <label><input type="radio" name="mineView" value="FOSSIL" data-setting="mineView"> Fosil ve Glacite dropları</label>
+        <label><input type="radio" name="mineView" value="HOLLOWS" data-setting="mineView"> Crystal Hollows dropları</label>
+        <label><input type="radio" name="mineView" value="DWARVEN" data-setting="mineView"> Dwarven Mines dropları</label>
         <label><input type="radio" name="mineView" value="ORE" data-setting="mineView"> Ore (Iron, Gold…)</label>
+        <label><input type="radio" name="mineView" value="BLOCK" data-setting="mineView"> Diğer adalar</label>
       </div>
       <div class="controls">
         <label>Alış (ek malzemeler)
@@ -501,6 +508,7 @@
         <span class="live-status muted small"></span>
       </div>
       <div id="vgTop"></div>
+      <div id="vgMine"></div>
       <div class="card calc">
         <h3>Sende olan crystal'lar</h3>
         <p class="muted small">Sende olan crystal corpse'tan bir daha çıkmaz; yeri diğer droplara kalır, yani hepsinin şansı artar (wiki: Crystal Locking). Crystal'ı Perfect gemstone forgelayıp harcarsan tekrar çıkabilir. Sende olanlar moddan kendiliğinden işaretlenir, istersen elle değiştir:</p>
@@ -555,6 +563,36 @@
         </div>
       </div>
       <div id="vgBody"><div class="empty">Yükleniyor…</div></div>
+    </section>
+
+    <section id="tab-history" class="panel">
+      <p id="histStatus" class="small" role="status"></p>
+      <div id="histEmpty" class="empty">Burada moddaki session geçmişin (/kazanc gecmis) görünecek. Oyunu mod ile aç ve bu sekmeyi açık tut; kendiliğinden gelir, sonra oyun kapalıyken de bakabilirsin.</div>
+      <div id="histBody" hidden>
+        <div class="controls">
+          <label id="histBookWrap" hidden>Oyun profili <select id="histBook"></select></label>
+          <label>Yöntem <select id="histTag"></select></label>
+          <label>Mining Fiesta <select id="histFiesta"><option value="">Hepsi</option><option value="var">Var</option><option value="yok">Yok</option></select></label>
+          <span class="h-sets" title="Moddaki ayarlarla aynı. Lapis hep sayılır; bütün sessionlar için geçerli.">Sayılan paralı corpse'lar:
+            <label class="check"><input type="checkbox" data-h-set="TUNGSTEN"> Tungsten</label>
+            <label class="check"><input type="checkbox" data-h-set="UMBER"> Umber</label>
+            <label class="check"><input type="checkbox" data-h-set="VANGUARD"> Vanguard</label>
+            <label class="check"><input type="checkbox" data-h-set="keys"> Anahtarı düş</label>
+          </span>
+        </div>
+        <div class="stats" id="histTotals"></div>
+        <div class="h-grid">
+          <div class="h-list" id="histList"></div>
+          <div class="card h-detail" id="histDetail"></div>
+        </div>
+        <details class="card h-more">
+          <summary>Etiketler ve diğer ayarlar</summary>
+          <ul class="plain" id="histTags"></ul>
+          <div class="controls"><button type="button" class="ghost" id="histTagAdd">+ Yeni etiket</button>
+            <label class="check" title="Sack mesajı gelmeyen itemler kendiliğinden eklenir (moddaki Oto düzelt)."><input type="checkbox" data-h-set="autoFix"> Oto düzelt</label>
+            <button type="button" class="ghost h-del" id="histDeleteAll">Bütün session'ları sil</button></div>
+        </details>
+      </div>
     </section>
 
     <section id="tab-settings" class="panel">

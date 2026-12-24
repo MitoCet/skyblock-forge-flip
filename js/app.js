@@ -72,7 +72,7 @@ function effective() {
 // The open tab lives in the URL hash (#mine), so a refresh or a shared link opens the same tab.
 // Scroll position, search boxes, open rows and the open detail window are kept in sessionStorage:
 // they come back on refresh but a new visit starts clean.
-const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'vanguard', 'settings'];
+const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'vanguard', 'history', 'settings'];
 const SEARCHES = ['search', 'npcSearch', 'craftSearch', 'scSearch'];
 let V = { scroll: {}, search: {}, craftOpen: null, scOpen: null, detail: null };
 try { V = { ...V, ...JSON.parse(sessionStorage.getItem('forgeflip-view') || '{}') }; } catch { /* blocked */ }
@@ -2108,42 +2108,235 @@ function shortText(m, c) {
   return `${anyName(r.product)} için yetmiyor: ${fmtAmt(Math.ceil(r.per - have))} ${anyName(m.ench)} eksik, sende kalır`;
 }
 
-// ---------- frozen corpse drops ----------
-// Corpse drops that no other card shows, so it is clear what they sell for and where (Mito, 2026-12-24).
-// Loot tables: hypixelskyblock.minecraft.wiki/w/Frozen_Corpses (read 2026-12-24). The other drops (gemstones,
-// Enchanted metals, Refined, Plates, metal keys, Amalgamation, Suspicious Scrap) have their own cards;
-// crystals can't be sold. [item id, corpses it drops from, forge ingredient]: ingredients start unticked,
-// because they are usually kept for the forge.
-const CORPSE_DROPS = [
-  ['GLACITE_JEWEL', 'L'], ['GOBLIN_EGG', 'L'], ['GOBLIN_EGG_GREEN', 'L'], ['GOBLIN_EGG_YELLOW', 'L'], ['GOBLIN_EGG_RED', 'L'],
-  ['GOBLIN_EGG_BLUE', 'TUV'], ['ENCHANTMENT_ICE_COLD_1', 'TUV'], ['DWARVEN_OS_METALLIC_MINIS', 'TUV'], ['DEAD_MANS_CHESTPLATE', 'TUV'],
-  ['FROZEN_SCUTE', 'TUV'], ['CAGED_WISP', 'TUV'], ['SHATTERED_PENDANT', 'V'], ['DYE_FROSTBITTEN', 'LTUV'],
-  ['BEJEWELED_HANDLE', 'L', true], ['MITHRIL_PLATE', 'TUV', true], ['SKELETON_KEY', 'TUV', true],
-];
+// ---------- drops sold as they are ----------
+// Sellable things from mining that no material card shows, so it is clear what they sell for and where
+// (Mito, 2026-12-24: corpse drops, then "hepsi olsun" for the rest). One view and one row in the total per
+// group; an item stands in one group only, so nothing is counted twice.
+// Sources: hypixelskyblock.minecraft.wiki (Frozen_Corpses, Fossil_Excavator, Crystal_Nucleus, Treasure_Chest and
+// the item pages, read 2026-12-24). Items: [id, where it drops, tag]. A tagged row starts unticked, because
+// the item is usually kept (forge ingredient, essence shop).
 const CORPSE_NAMES = { L: 'Lapis', T: 'Tungsten', U: 'Umber', V: 'Vanguard' };
-function corpseDrops() {
-  return CORPSE_DROPS.map(([id, from, part]) => {
-    const n = Math.max(0, Math.floor(Number(S.refHold?.[id]) || 0));
-    const sale = bestSale(id);
-    return { id, part, n, from: [...from].map((k) => CORPSE_NAMES[k]), unit: sale.net, where: sale.where,
-      total: sale.net == null ? null : sale.net * n, used: S.mineInTotal[`CD_${id}`] ?? !part };
+const corpses = (s) => (s.length === 4 ? 'Hepsi' : [...s].map((k) => CORPSE_NAMES[k]).join(', '));
+const KEEP_FORGE = ['forge / anahtar', 'Forge malzemesi: Skeleton Key ya da Vanguard corpse için saklayabilirsin, o yüzden toplama kendiliğinden katılmaz.'];
+const KEEP_MIX = ['forge', 'Forge malzemesi: saklayabilirsin, o yüzden toplama kendiliğinden katılmaz.'];
+const KEEP_ESS = ['saklanabilir', 'Essence shop ve yıldızlar için saklayabilirsin, dungeon\'dan da gelir; o yüzden toplama kendiliğinden katılmaz.'];
+const KEEP_CRAFT = ['craft', 'Altı robot parçasından craftlanır.'];
+const DROP_NAMES = {
+  ESSENCE_FOSSIL: 'Fossil Essence', ESSENCE_GOLD: 'Gold Essence', ESSENCE_DIAMOND: 'Diamond Essence',
+  DYE_FOSSIL: 'Fossil Dye', DYE_JADE: 'Jade Dye', DYE_NYANZA: 'Nyanza Dye',
+  'SCATHA;0': 'Scatha Pet (Common)', 'BAL;0': 'Bal Pet (Common)',
+  ENCHANTMENT_FORTUNE_4: 'Fortune IV kitabı', ENCHANTMENT_PALEONTOLOGIST_1: 'Paleontologist I kitabı',
+};
+const dropName = (id) => DROP_NAMES[id] || vgName(id);
+const HELD_FROM = 'Adetler "Sack\'lerden çek" ile sack, envanter, ender chest, storage ve personal vault\'tan gelir, elle de yazabilirsin.';
+const DROP_GROUPS = [
+  { id: 'CORPSE', name: 'Corpse dropları', from: 'Hangi corpse',
+    intro: `Corpse'tan çıkan ve başka kartta olmayan itemler: tanesi kaça, nereye satılır. ${HELD_FROM}`,
+    foot: 'Diğer corpse dropları kendi yerinde: Enchanted Tungsten/Umber/Glacite, Refined, Plate, Tungsten/Umber Key ve Glacite Amalgamation kendi kartlarında, Suspicious Scrap ve gemstone\'lar kendi görünümlerinde. Crystal\'lar satılamaz.',
+    items: [
+      ['GLACITE_JEWEL', corpses('L')], ['GOBLIN_EGG', corpses('L')], ['GOBLIN_EGG_GREEN', corpses('L')], ['GOBLIN_EGG_YELLOW', corpses('L')],
+      ['GOBLIN_EGG_RED', corpses('L')], ['GOBLIN_EGG_BLUE', corpses('TUV')], ['ENCHANTMENT_ICE_COLD_1', corpses('TUV')],
+      ['DWARVEN_OS_METALLIC_MINIS', corpses('TUV')], ['DEAD_MANS_CHESTPLATE', corpses('TUV')], ['FROZEN_SCUTE', corpses('TUV')],
+      ['CAGED_WISP', corpses('TUV')], ['SHATTERED_PENDANT', corpses('V')], ['DYE_FROSTBITTEN', corpses('LTUV')],
+      ['BEJEWELED_HANDLE', corpses('L'), KEEP_FORGE], ['MITHRIL_PLATE', corpses('TUV'), KEEP_FORGE], ['SKELETON_KEY', corpses('TUV'), KEEP_FORGE],
+    ] },
+  { id: 'FOSSIL', name: 'Fosil ve Glacite dropları', from: 'Nereden',
+    intro: `Fossil Excavator'dan, mineshaft'tan ve Glacite moblarından gelenler. ${HELD_FROM} Essence miktarı profilinden okunur.`,
+    foot: 'Glacite Jewel Corpse dropları\'nda, Glacite Amalgamation Glacite kartında, Suspicious Scrap kendi görünümünde. Fosil petlerinin çoğunu forgelamak için HotM VII ve fosili bir kez Dr. Stone\'a bağışlamış olmak gerekir.',
+    items: [
+      ['ESSENCE_FOSSIL', 'Excavator, mineshaft fosil blokları'],
+      ...['FOOTPRINT_FOSSIL', 'WEBBED_FOSSIL', 'SPINE_FOSSIL', 'TUSK_FOSSIL', 'CLUBBED_FOSSIL', 'UGLY_FOSSIL'].map((id) => [id, 'Excavator']),
+      ['LITTLEFOOT_FLUFF', 'Littlefoot'], ['GLACITE_SHARD', 'Glacite mobları (mineshaft)'], ['DYE_FOSSIL', 'Excavator (çok nadir)'],
+      ['FOSSIL_THE_FISH', 'Excavator'], ['ENCHANTMENT_PALEONTOLOGIST_1', 'Excavator'],
+      ['ESSENCE_GOLD', 'Excavator, Crystal Hollows sandıkları, Nucleus', KEEP_ESS], ['ESSENCE_DIAMOND', 'Excavator, Crystal Hollows sandıkları, Nucleus', KEEP_ESS],
+    ] },
+  { id: 'HOLLOWS', name: 'Crystal Hollows dropları', from: 'Nereden',
+    intro: `Crystal Hollows mobları, sandıkları ve Crystal Nucleus ödülleri. ${HELD_FROM} Pet adedini elle yaz.`,
+    foot: 'Goblin Egg\'lerin beş rengi de Corpse dropları\'nda, gemstone\'lar Gemstone\'da, Gold/Diamond Essence Fosil ve Glacite dropları\'nda.',
+    items: [
+      ['WORM_MEMBRANE', 'Stoneworm, Scatha'], ['SCATHA;0', 'Scatha'], ['DWARVEN_OS_BLOCK_BRAN', 'Scatha'],
+      ['SLUDGE_JUICE', 'Sludge, Jungle sandıkları'], ['JUNGLE_KEY', 'Key Guardian'], ['JUNGLE_HEART', 'Jungle sandıkları'],
+      ['CORLEONITE', 'Boss Corleone'], ['TREASURITE', 'Team Treasurite, Mithril Deposits sandıkları, Nucleus'],
+      ...['SYNTHETIC_HEART', 'ELECTRON_TRANSMITTER', 'CONTROL_SWITCH', 'ROBOTRON_REFLECTOR', 'FTX_3070', 'SUPERLITE_MOTOR'].map((id) => [id, 'Automaton']),
+      ['PRECURSOR_APPARATUS', '6 robot parçası', KEEP_CRAFT],
+      ['YOGGIE', 'Yog, Bal'], ['BAL;0', 'Bal'], ['OIL_BARREL', 'Sandıklar, Nucleus'], ['ASCENSION_ROPE', 'Sandıklar'],
+      ['WISHING_COMPASS', 'Sandıklar, Nucleus'], ['PICKONIMBUS', 'Sandıklar, Nucleus'],
+      ['DIVAN_ALLOY', 'Nucleus (çok nadir)'], ['DYE_JADE', 'Nucleus (çok nadir)'], ['PET_ITEM_QUICK_CLAW', 'Nucleus (çok nadir)'],
+      ['JADERALD', 'Nucleus'], ['PRECIOUS_PEARL', 'Nucleus'], ['DIVAN_FRAGMENT', 'Nucleus'], ['CLAW_FOSSIL', 'Nucleus'], ['HELIX', 'Nucleus'],
+      ['RECALL_POTION', 'Nucleus'], ['ENCHANTMENT_FORTUNE_4', 'Nucleus'], ['DWARVEN_OS_GEMSTONE_GRAHAMS', 'Nucleus'], ['BOB_OMB', 'Nucleus'],
+      ['GEMSTONE_MIXTURE', 'Nucleus, forge', KEEP_MIX],
+    ] },
+  { id: 'DWARVEN', name: 'Dwarven Mines dropları', from: 'Nereden',
+    intro: `Dwarven Mines ve Deep Caverns'tan gelenler. ${HELD_FROM}`,
+    foot: 'Goblin Egg\'lerin beş rengi de Corpse dropları\'nda.',
+    items: [
+      ['STARFALL', 'Star Sentry, Fallen Star, Treasure Hoarder'], ['PLASMA', 'Ghost, Mithril Grubber'], ['SORROW', 'Ghost'], ['VOLTA', 'Ghost'],
+      ['GHOST_BOOTS', 'Ghost'], ['PET_ITEM_PURE_MITHRIL_GEM', 'Diamond Goblin'], ['DYE_NYANZA', 'Commission (çok nadir)'], ['RARE_DIAMOND', 'Diamond Reserve (Deep Caverns)'],
+    ] },
+];
+// Crafts and forges worth comparing with selling the item as it is (Mito, 2026-12-24: the new items' ways to
+// sell are compared like every other material's). Only products the item is a real part of; not listed: ones it is
+// a tiny ingredient of (e.g. Plasma in drills), and the Powder of the Few chain and Golden Plate (rejected by Mito).
+const SELL_VIA = {
+  GOBLIN_EGG: ['GOBLIN_OMELETTE'], GOBLIN_EGG_YELLOW: ['GOBLIN_OMELETTE_SUNNY_SIDE'], GOBLIN_EGG_RED: ['GOBLIN_OMELETTE_SPICY'],
+  GOBLIN_EGG_GREEN: ['GOBLIN_OMELETTE_PESTO'], GOBLIN_EGG_BLUE: ['GOBLIN_OMELETTE_BLUE_CHEESE'],
+  FOOTPRINT_FOSSIL: ['TYRANNOSAURUS;4'], WEBBED_FOSSIL: ['PENGUIN;4'], SPINE_FOSSIL: ['SPINOSAURUS;4'], TUSK_FOSSIL: ['MAMMOTH;4'],
+  CLUBBED_FOSSIL: ['ANKYLOSAURUS;4'], UGLY_FOSSIL: ['GOBLIN;4'], CLAW_FOSSIL: ['MOLE;4'], HELIX: ['AMMONITE;4'],
+  LITTLEFOOT_FLUFF: ['POCKET_SIZED_IGLOO'],
+  WORM_MEMBRANE: ['WORM_BAIT', 'GEMSTONE_CHAMBER'], SLUDGE_JUICE: ['GEMSTONE_MIXTURE'], TREASURITE: ['DRILL_ENGINE', 'ROCK_GEMSTONE'],
+  ...Object.fromEntries(['SYNTHETIC_HEART', 'ELECTRON_TRANSMITTER', 'CONTROL_SWITCH', 'ROBOTRON_REFLECTOR', 'FTX_3070', 'SUPERLITE_MOTOR'].map((id) => [id, ['PRECURSOR_APPARATUS']])),
+  PRECURSOR_APPARATUS: ['PRECURSOR_DRONE;4'], DIVAN_ALLOY: ['DIVAN_DRILL'],
+  DIVAN_FRAGMENT: ['DIVAN_HELMET', 'DIVAN_CHESTPLATE', 'DIVAN_LEGGINGS', 'DIVAN_BOOTS', 'DIVAN_POWDER_COATING'],
+  GEMSTONE_MIXTURE: ['GEMSTONE_CHAMBER', 'DIVAN_HELMET', 'DIVAN_CHESTPLATE', 'DIVAN_LEGGINGS', 'DIVAN_BOOTS'],
+  STARFALL: ['POWER_CRYSTAL', 'PETRIFIED_STARFALL'], PLASMA: ['ANGUISH_TALISMAN'],
+  SORROW: ['SORROW_HELMET', 'SORROW_CHESTPLATE', 'SORROW_LEGGINGS', 'SORROW_BOOTS', 'ANGUISH_TALISMAN'],
+  ENCHANTED_SULPHUR: ['ENCHANTED_SULPHUR_CUBE', 'SULPHURIC_COAL'], ENCHANTED_SULPHUR_CUBE: ['IMPLOSION_BELT'],
+  ENCHANTED_GLOWSTONE_DUST: ['ENCHANTED_GLOWSTONE', 'ENCHANTED_REDSTONE_LAMP', 'SHINY_PRISM'],
+  ENCHANTED_RED_SAND: ['ENCHANTED_RED_SAND_CUBE'], ENCHANTED_RED_SAND_CUBE: ['ANCIENT_CLOAK'],
+  ENCHANTED_MYCELIUM: ['ENCHANTED_MYCELIUM_CUBE', 'CORRUPT_SOIL'], ENCHANTED_NETHERRACK: ['SEARING_STONE'],
+  ENCHANTED_COBBLESTONE: ['HASTE_TALISMAN', 'COMPACTOR'], ENCHANTED_ICE: ['ENCHANTED_PACKED_ICE'], ENCHANTED_FLINT: ['TARANTULA_SILK'],
+};
+const VIA_NAMES = { 'TYRANNOSAURUS;4': 'T-Rex Pet', 'PENGUIN;4': 'Penguin Pet', 'SPINOSAURUS;4': 'Spinosaurus Pet', 'MAMMOTH;4': 'Mammoth Pet',
+  'ANKYLOSAURUS;4': 'Ankylosaurus Pet', 'GOBLIN;4': 'Goblin Pet', 'MOLE;4': 'Mole Pet', 'AMMONITE;4': 'Ammonite Pet', 'PRECURSOR_DRONE;4': 'Precursor Drone Pet' };
+const viaName = (id) => (VIA_NAMES[id] ? `${VIA_NAMES[id]} (Legendary)` : dropName(id));
+const VIA_MIN_LISTINGS = 3; // an AH product with fewer listings has no trustworthy price
+// Every way to sell `n` of an item: as it is on the Bazaar / AH, to the NPC, or crafted / forged into a product of
+// SELL_VIA (other ingredients bought). `per1` = coins per piece, `total` = for all n; pieces that don't make a full
+// craft are sold as they are. The best way that n covers is chosen; products that hardly trade are shown but not
+// chosen by themselves. A click on another way lasts until reload, like the cards.
+function itemRoutes(id, n) {
+  const { slots, qfLevel } = effective();
+  const sale = marketSell(id), npc = npcUnit(id);
+  const rows = [];
+  const flat = (label, unit, where) => rows.push({ label, where, product: id, k: 1, per1: unit, crafts: n, total: unit * n, sec: 0, extras: [], ok: true });
+  if (sale.net != null) flat(`${WHERE_LABEL[sale.market]}'${sale.market === 'ah' ? 'de' : 'da'} olduğu gibi sat`, sale.net, sale.market);
+  if (npc != null) flat("NPC'ye sat", npc, 'npc');
+  const asIs = rows.reduce((t, r) => Math.max(t, r.per1), 0);
+  for (const out of SELL_VIA[id] || []) {
+    const forge = forgeRecipe(out);
+    const s = bestSale(out);
+    if (s.net == null) continue;
+    let r = null;
+    for (const c of forge ? [forge] : craftsBy.get(out) || []) {
+      const k = c.inputs.reduce((t, i) => t + (i.id === id ? i.count : 0), 0);
+      if (!k) continue;
+      const ex = extras(c, id).map((e) => (e.id === COIN ? { ...e, unit: 1, total: e.count } : e));
+      if (ex.some((e) => e.total == null)) continue;
+      const cost = ex.reduce((t, e) => t + e.total, 0), gain = s.net * (c.count || 1) - cost;
+      if (!r || gain / k > r.per1) r = { k, extras: ex, cost, gain, per1: gain / k, made: c.count || 1 };
+    }
+    if (!r) continue;
+    const crafts = Math.floor(n / r.k), left = n - crafts * r.k;
+    const sec = forge ? forge.duration * (1 - forgeCut(qfLevel) / 100) : 0;
+    rows.push({ ...r, label: `${viaName(out)} ${forge ? 'forgela' : 'craftla'}`, forge: !!forge, product: out, where: s.where, crafts, left,
+      total: crafts * r.gain + left * asIs, sec, wallSec: Math.ceil(crafts / slots) * sec,
+      ok: !(s.where === 'bazaar' && thinInfo(out)) && !(s.where === 'ah' && (s.demand ?? 0) < VIA_MIN_LISTINGS), listings: s.where === 'ah' ? s.demand : null });
+  }
+  const can = rows.filter((r) => r.ok && (!n || r.crafts > 0));
+  const best = can.reduce((b, r) => (!b || (n ? r.total > b.total : r.per1 > b.per1) ? r : b), null);
+  const chosen = rows.find((r) => r.label === mineRouteView[`R_${id}`]) || best;
+  return { id, n, rows, best, chosen, asIs: asIs || null };
+}
+const routeOpen = new Set(); // comparisons opened by a click, for this page view
+const routeText = (r) => (r ? `${esc(r.label)} <span class="tag">${WHERE_LABEL[r.where] || '—'}</span>${r.where === 'bazaar' ? thinTag(r.product) : ''}` : '—');
+const routeButton = (key, count) => (count > 1 ? `<br><button type="button" class="link small" data-routes="${key}" aria-expanded="${routeOpen.has(key)}">${routeOpen.has(key) ? '▾' : '▸'} ${count} yolu karşılaştır</button>` : '');
+// The comparison under a row: one line per way, the most profitable first.
+function routeTable(c, unitName = '1 adet') {
+  const name = dropName(c.id);
+  return `<table class="routes"><thead><tr><th>${esc(name)}: satış yolu</th><th class="num">${unitName} başına</th><th class="num" title="Olduğu gibi satmaya göre, 1 adet başına.">Olduğu gibiye göre</th><th>Gereken (1 craft)</th><th class="num">Forge süresi</th>${c.n ? `<th class="num">Elindeki ${fmtAmt(c.n)} ile</th>` : ''}</tr></thead><tbody>
+    ${[...c.rows].sort((a, b) => b.per1 - a.per1).map((r) => {
+      const d = r.k === 1 && r.product === c.id ? null : r.per1 - c.asIs;
+      return `<tr><td><label class="check"><input type="radio" name="R_${c.id}" data-route="R_${c.id}" value="${esc(r.label)}"${r === c.chosen ? ' checked' : ''}> ${routeText(r)}</label>${r === c.best ? ' <span class="tag pos">En kârlı</span>' : ''}${r.listings != null ? ` <span class="muted small">${r.listings} ilan</span>` : ''}</td>
+        <td class="num">${coins(r.per1)}</td><td class="num ${d == null ? '' : d > 0 ? 'pos' : 'neg'}">${d == null ? '—' : coins(d)}</td>
+        <td class="small">${r.gain == null ? '—' : [`${fmtAmt(r.k)}× ${esc(name)}`, ...r.extras.map((e) => (e.id === COIN ? `${coins(e.count)} coin` : `${fmtAmt(e.count)}× ${esc(anyName(e.id))} (${coins(e.unit)})`))].join(' + ')}</td>
+        <td class="num">${r.sec ? duration(r.sec) : '—'}</td>
+        ${c.n ? `<td class="num">${r.crafts ? `<b>${coins(r.total)}</b>${r.gain != null && r.left ? `<br><span class="muted small">${fmtAmt(r.left)} artan olduğu gibi</span>` : ''}` : `<span class="muted small">yetmiyor, ${fmtAmt(r.k)} lazım</span>`}</td>` : ''}</tr>`;
+    }).join('')}</tbody></table>`;
+}
+const dropIds = DROP_GROUPS.flatMap((g) => g.items.map(([id]) => id));
+function dropRows(g) {
+  return g.items.map(([id, from, tag]) => {
+    const n = refHeld(id), c = itemRoutes(id, n), r = c.chosen, bid = market.bz[id]?.[1];
+    // Slow sellers (fossils…): what an instant sale pays, when that is far less than the shown price.
+    const now = r?.where === 'bazaar' && r.product === id && S.sellMode !== 'instant' && bid != null ? bid * (1 - S.bzTax / 100) : null;
+    return { id, from, tag, n, c, r, unit: r?.per1 ?? null, now: now != null && now < r.per1 * 0.6 ? now : null,
+      total: r ? r.total : null, best: c.best?.total ?? null, time: r?.wallSec || 0, used: S.mineInTotal[`CD_${id}`] ?? !tag };
   });
 }
-function corpseSection() {
+function dropSection(g) {
   // Most valuable first; without a price last.
-  const rows = corpseDrops().sort((a, b) => (b.unit ?? -1) - (a.unit ?? -1));
+  const rows = dropRows(g).sort((a, b) => (b.unit ?? -1) - (a.unit ?? -1));
   const used = rows.filter((r) => r.n > 0 && r.used);
-  return `<div class="card calc"><h3>Corpse dropları</h3>
-    <p class="muted small">Corpse'tan çıkan ve başka kartta olmayan itemler: tanesi kaça, nereye satılır. Adetler "Sack'lerden çek" ile sack, envanter, ender chest, storage ve personal vault'tan gelir, elle de yazabilirsin.</p>
-    <div class="table-wrap"><table><thead><tr><th>Toplama kat</th><th>Drop</th><th>Hangi corpse</th><th class="num">Elindeki</th><th class="num" title="Vergi ve AH ücreti düşülmüş, 1 adet.">Birim fiyat (net)</th><th>Nereye sat</th><th class="num">Elindekilerin değeri</th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td><input type="checkbox" data-mine-total="CD_${r.id}"${r.used ? ' checked' : ''} aria-label="${esc(vgName(r.id))} toplama kat"></td>
-      <td>${esc(vgName(r.id))}${thinTag(r.id)}${r.part ? ' <span class="tag" title="Forge malzemesi: Skeleton Key ya da Vanguard corpse için saklayabilirsin, o yüzden toplama kendiliğinden katılmaz.">forge / anahtar</span>' : ''}</td>
-      <td class="small">${r.from.length === 4 ? 'Hepsi' : r.from.join(', ')}</td>
-      <td class="num gem-hold"><input type="number" min="0" step="1" placeholder="0" data-ref-hold="${r.id}" value="${r.n || ''}" aria-label="${esc(vgName(r.id))} adedi"></td>
-      <td class="num">${coins(r.unit)}</td><td><span class="tag">${WHERE_LABEL[r.where] || '—'}</span></td>
-      <td class="num">${r.n ? `<b>${coins(r.total)}</b>` : '—'}</td></tr>`).join('')}
+  return `<div class="card calc"><h3>${g.name}</h3>
+    <p class="muted small">${g.intro}</p>
+    <div class="table-wrap"><table><thead><tr><th>Toplama kat</th><th>Drop</th><th>${g.from}</th><th class="num">Elindeki</th><th title="Bazaar, AH, NPC, craft ve forge yollarının en kârlısı. Ek malzemeler satın alınmış sayılır.">En kârlı satış</th><th class="num" title="Seçili yolla 1 adedin getirdiği; vergi, AH ücreti ve ek malzemeler düşülmüş.">1 adet (net)</th><th class="num">Elindekilerin değeri</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><input type="checkbox" data-mine-total="CD_${r.id}"${r.used ? ' checked' : ''} aria-label="${esc(dropName(r.id))} toplama kat"></td>
+      <td>${esc(dropName(r.id))}${r.tag ? ` <span class="tag" title="${esc(r.tag[1])}">${r.tag[0]}</span>` : ''}</td>
+      <td class="small">${esc(r.from)}</td>
+      <td class="num gem-hold"><input type="number" min="0" step="1" placeholder="0" data-ref-hold="${r.id}" value="${r.n || ''}" aria-label="${esc(dropName(r.id))} adedi"></td>
+      <td>${routeText(r.r)}${routeButton(r.id, r.c.rows.length)}</td>
+      <td class="num">${coins(r.unit)}${r.now != null ? `<br><span class="muted small">anında ${coins(r.now)}</span>` : ''}${r.r && r.r.product !== r.id && r.c.asIs ? `<br><span class="muted small">olduğu gibi ${coins(r.c.asIs)}</span>` : ''}</td>
+      <td class="num">${r.n ? `<b>${coins(r.total)}</b>` : '—'}</td></tr>${routeOpen.has(r.id) && r.c.rows.length > 1 ? `<tr class="routes-row"><td colspan="7">${routeTable(r.c)}</td></tr>` : ''}`).join('')}
     </tbody><tfoot><tr><td colspan="6"><b>Toplam (tikliler)</b></td><td class="num"><b>${coins(used.reduce((t, r) => t + (r.total ?? 0), 0))}</b></td></tr></tfoot></table></div>
-    <p class="muted small">Diğer corpse dropları kendi yerinde: Enchanted Tungsten/Umber/Glacite, Refined, Plate, Tungsten/Umber Key ve Glacite Amalgamation kendi kartlarında, Suspicious Scrap ve gemstone'lar kendi görünümlerinde. Crystal'lar satılamaz.</p></div>`;
+    <p class="muted small">${g.foot} Craft ve forge için ek malzemeler satın alınmış sayılır; bir crafta yetmeyen adet olduğu gibi satılır. ⚠ az işlem gören ürünler ve AH'de ${VIA_MIN_LISTINGS} ilandan azı olanlar karşılaştırmada görünür ama kendiliğinden seçilmez.</p></div>`;
+}
+
+// ---------- blocks of the other islands ----------
+// Cheap mining blocks (Mito, 2026-12-24), sold as Enchanted or through SELL_VIA (Cube / Block, other crafts),
+// whichever pays most. Selling raw is shown in the comparison but never chosen by itself: it isn't realistic in bulk,
+// like the ores. Raw that makes no full Enchanted stays with you. Amounts live in S.mine under BLK_<id>:
+// raw, ench, block. `also` = other raw forms, in units of `raw`.
+const BLOCKS = [
+  { id: 'SULPHUR', raw: 'SULPHUR_ORE', ench: 'ENCHANTED_SULPHUR', block: 'ENCHANTED_SULPHUR_CUBE', from: 'Crimson Isle' },
+  { id: 'GLOWSTONE', raw: 'GLOWSTONE_DUST', ench: 'ENCHANTED_GLOWSTONE_DUST', block: 'ENCHANTED_GLOWSTONE', from: 'Crimson Isle' },
+  { id: 'RED_SAND', raw: 'SAND:1', ench: 'ENCHANTED_RED_SAND', block: 'ENCHANTED_RED_SAND_CUBE', from: 'Crimson Isle' },
+  { id: 'MYCELIUM', raw: 'MYCEL', ench: 'ENCHANTED_MYCELIUM', block: 'ENCHANTED_MYCELIUM_CUBE', from: 'Crimson Isle' },
+  { id: 'NETHERRACK', raw: 'NETHERRACK', ench: 'ENCHANTED_NETHERRACK', from: 'Crimson Isle' },
+  { id: 'END_STONE', raw: 'ENDER_STONE', ench: 'ENCHANTED_ENDSTONE', from: 'The End' },
+  { id: 'COBBLESTONE', raw: 'COBBLESTONE', ench: 'ENCHANTED_COBBLESTONE', from: 'Her yer' },
+  { id: 'ICE', raw: 'ICE', ench: 'ENCHANTED_ICE', block: 'ENCHANTED_PACKED_ICE', also: { PACKED_ICE: 9 }, from: "Jerry's Workshop" },
+  { id: 'SNOW', raw: 'SNOW_BLOCK', ench: 'ENCHANTED_SNOW_BLOCK', from: "Jerry's Workshop" },
+  { id: 'SAND', raw: 'SAND', ench: 'ENCHANTED_SAND', from: 'Minion, ada' },
+  { id: 'FLINT', raw: 'FLINT', ench: 'ENCHANTED_FLINT', from: "Spider's Den (Gravel)" },
+  { id: 'GRAVEL', raw: 'GRAVEL', from: "Spider's Den" }, // no Enchanted form: sold as it is
+];
+function blockCalc(b) {
+  const h = S.mine[`BLK_${b.id}`] || {};
+  const num = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  const raw = num(h.raw), ench = num(h.ench), held = num(h.block);
+  const ratio = b.ench ? enchRatio(b) : 1, whole = b.ench ? ench + Math.floor(raw / ratio) : raw;
+  const main = b.ench || b.raw, c = itemRoutes(main, whole);
+  if (b.ench) {
+    const rs = bestSale(b.raw);
+    if (rs.net != null) {
+      const r = { label: 'Ham sat', where: rs.where, product: b.raw, k: 1, per1: rs.net * ratio, crafts: whole, total: rs.net * raw + ench * (c.asIs || 0), sec: 0, extras: [], ok: false };
+      c.rows.push(r);
+      if (mineRouteView[`R_${main}`] === r.label) c.chosen = r;
+    }
+  }
+  const up = held ? itemRoutes(b.block, held) : null;
+  const r = c.chosen, parts = [whole && r, up?.chosen].filter(Boolean);
+  const text = (x, n, id) => (x.product === id ? `${fmtAmt(n)}× ${anyName(id)}` : x.product === b.raw ? [raw && `${fmtAmt(raw)}× ${anyName(b.raw)}`, b.ench && ench && `${fmtAmt(ench)}× ${anyName(b.ench)}`].filter(Boolean).join(', ') : `${fmtAmt(x.crafts * (x.made || 1))}× ${viaName(x.product)}`);
+  return { ...b, n: { raw, ench, block: held }, c, up, r, has: raw + ench + held > 0, used: S.mineInTotal[`BLK_${b.id}`] !== false,
+    rawLeft: r?.product === b.raw ? 0 : raw % ratio, perRaw: r ? r.per1 / ratio : null,
+    out: [whole && r && text(r, whole, main), up?.chosen && text(up.chosen, held, b.block)].filter(Boolean),
+    total: parts.reduce((t, x) => t + x.total, 0), best: (whole ? c.best?.total ?? 0 : 0) + (up?.best?.total ?? 0), time: Math.max(0, ...parts.map((x) => x.wallSec || 0)) };
+}
+function blockSection() {
+  const rows = BLOCKS.map(blockCalc).sort((a, b) => (b.perRaw ?? -1) - (a.perRaw ?? -1));
+  const used = rows.filter((r) => r.has && r.used);
+  const inp = (r, k, id) => (id ? `<input type="number" min="0" step="1" placeholder="0" data-mine="BLK_${r.id}" data-k="${k}" value="${r.n[k] || ''}" title="${esc(anyName(id))}" aria-label="${esc(anyName(id))} adedi">` : '<span class="muted">—</span>');
+  return `<div class="card calc"><h3>Diğer adalar</h3>
+    <p class="muted small">Crimson Isle, The End ve diğer adalardaki ucuz bloklar. Enchanted, Cube / Block, craft ve NPC yolları karşılaştırılır. Ham satış da karşılaştırmada görünür, ama büyük miktarda gerçekçi olmadığı için kendiliğinden seçilmez. Adetler "Sack'lerden çek" ile sack'lerden gelir.</p>
+    <div class="table-wrap"><table><thead><tr><th>Toplama kat</th><th>Malzeme</th><th>Nereden</th><th class="num">Ham</th><th class="num">Enchanted</th><th class="num">Cube / Block</th><th>En kârlı satış</th><th class="num" title="1 ham blok bu yolla kaç coin ediyor.">Ham başına</th><th class="num">Elindekilerin değeri</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><input type="checkbox" data-mine-total="BLK_${r.id}"${r.used ? ' checked' : ''} aria-label="${esc(anyName(r.raw))} toplama kat"></td>
+      <td>${esc(anyName(r.raw))}</td><td class="small">${esc(r.from)}</td>
+      <td class="num gem-hold">${inp(r, 'raw', r.raw)}</td><td class="num gem-hold">${inp(r, 'ench', r.ench)}</td><td class="num gem-hold">${inp(r, 'block', r.block)}</td>
+      <td>${r.r?.product === r.ench ? `${esc(anyName(r.ench))}: ` : ''}${routeText(r.r)}${r.rawLeft ? `<br><span class="muted small">${fmtAmt(r.rawLeft)} ham artar, sende kalır</span>` : ''}${routeButton(`BLK_${r.id}`, r.c.rows.length)}</td>
+      <td class="num">${r.perRaw == null ? '—' : fmtAmt(r.perRaw, 1)}</td>
+      <td class="num">${r.has ? `<b>${coins(r.total)}</b>` : '—'}</td></tr>${routeOpen.has(`BLK_${r.id}`) && r.c.rows.length > 1 ? `<tr class="routes-row"><td colspan="9">${routeTable(r.c, r.ench ? '1 Enchanted' : '1 adet')}${r.up?.rows.length > 1 ? routeTable(r.up) : ''}</td></tr>` : ''}`).join('')}
+    </tbody><tfoot><tr><td colspan="8"><b>Toplam (tikliler)</b></td><td class="num"><b>${coins(used.reduce((t, r) => t + (r.total ?? 0), 0))}</b></td></tr></tfoot></table></div>
+    <p class="muted small">Nether Quartz ve Obsidian Ore'da, Hard Stone kendi kartında. Ek malzemeler satın alınmış sayılır.</p></div>`;
 }
 
 function renderMineTotal() {
@@ -2160,11 +2353,14 @@ function renderMineTotal() {
   });
   const g = gemTotals();
   if (g.has) lines.push({ id: 'GEM', name: 'Gemstone', what: 'Elimdeki gemstone\'lar tablosunda seçtiğin tierlar', total: g.chosen, best: g.best, time: 0 });
-  const drops = corpseDrops().filter((r) => r.n > 0 && r.used);
-  if (drops.length) {
-    const v = drops.some((r) => r.total == null) ? null : drops.reduce((a, r) => a + r.total, 0);
-    lines.push({ id: 'CORPSE', name: 'Corpse dropları', what: `Olduğu gibi sat: ${drops.map((r) => `${fmtAmt(r.n)}× ${vgName(r.id)}`).join(', ')}`, total: v, best: v, time: 0 });
-  }
+  // One row per drop group, and one for the blocks of the other islands.
+  const soldAs = (id, name, rows, what) => {
+    if (!rows.length) return;
+    const sum = (k) => (rows.some((r) => r[k] == null) ? null : rows.reduce((a, r) => a + r[k], 0));
+    lines.push({ id, name, what: `Sat: ${rows.flatMap(what).join(', ')}`, total: sum('total'), best: sum('best'), time: Math.max(0, ...rows.map((r) => r.time)) });
+  };
+  for (const g of DROP_GROUPS) soldAs(g.id, g.name, dropRows(g).filter((r) => r.n > 0 && r.used), (r) => `${fmtAmt(r.n)}× ${dropName(r.id)}${r.r && r.r.product !== r.id ? ` (${r.r.label})` : ''}`);
+  soldAs('BLOCK', 'Diğer adalar', BLOCKS.map(blockCalc).filter((r) => r.used && r.out.length), (r) => r.out);
   const jobs = forgeJobs();
   if (jobs.length) {
     const v = jobs.some((j) => j.value == null) ? null : jobs.reduce((a, j) => a + j.value, 0);
@@ -2242,7 +2438,8 @@ async function renderMine() {
   }
   const view = S.mineView;
   body.innerHTML = MINE.filter((m) => view === 'all' || view === (m.view || m.id)).map(mineSection).join('')
-    + (view === 'all' || view === 'CORPSE' ? corpseSection() : '');
+    + DROP_GROUPS.filter((g) => view === 'all' || view === g.id).map(dropSection).join('')
+    + (view === 'all' || view === 'BLOCK' ? blockSection() : '');
   const gem = view === 'all' || view === 'GEM';
   $('#mineGem').hidden = !gem;
   if (gem) { renderGemForge(); renderGemRank(); }
@@ -3306,13 +3503,20 @@ async function fetchSacks() {
     // Crafted forms (Refined, Plate, keys, Amalgamation…) often sit outside the sacks: count them in the inventory, ender chest, storage backpacks
     // and personal vault too. If those blobs can't be read, fall back to sacks only (and only when the
     // sacks hold the item at all, so typed amounts aren't wiped).
-    const refIds = [...new Set([...MINE.flatMap(craftedIds), ...NEED_HELD_EXTRA, ...CORPSE_DROPS.map(([id]) => id)])];
+    const refIds = [...new Set([...MINE.flatMap(craftedIds), ...NEED_HELD_EXTRA, ...dropIds.filter((id) => !/^ESSENCE_|;/.test(id))])];
     const held = await readHeld(member?.inventory, refIds);
     for (const id of refIds) {
       if (held) S.refHold = { ...S.refHold, [id]: (sacks[id] || 0) + (held.count[id] || 0) };
       else if (id in sacks) S.refHold = { ...S.refHold, [id]: sacks[id] || 0 };
     }
+    // Essences are a currency of the profile; pets (ids with ';') are typed by hand and left alone.
+    const essence = member?.currencies?.essence;
+    if (essence) for (const id of dropIds.filter((x) => x.startsWith('ESSENCE_'))) S.refHold = { ...S.refHold, [id]: Math.floor(essence[id.slice(8)]?.current || 0) };
     const got = [];
+    for (const b of BLOCKS) {
+      const raw = Object.entries(b.also || {}).reduce((t, [id, n]) => t + (sacks[id] || 0) * n, sacks[b.raw] || 0);
+      S.mine[`BLK_${b.id}`] = { raw, ench: sacks[b.ench] || 0, block: sacks[b.block] || 0 };
+    }
     for (const m of MINE) {
       const raw = sacks[m.raw] || 0;
       let ench = m.ench ? sacks[m.ench] || 0 : 0;
@@ -3870,6 +4074,7 @@ async function renderVanguard() {
   meter.value = S.vgMeter;
 
   $('#vgTop').innerHTML = '';
+  renderCorpses();
   const c = vgCalc(found);
   const costs = vgKeyCosts();
   const key = costs[S.vgKey] ?? costs.buy;
@@ -4059,6 +4264,7 @@ async function pullMeterFromMod() {
       if (open) renderVanguard();
     }
     vgModStatus(true);
+    await pullCorpsesFromMod();
   } catch {
     // Refused at once while not blocked = nothing listens there: the game is closed.
     if (!((slow || (await modAccess()) === 'denied') && await vgModBlocked())) vgModStatus(false);
@@ -4067,6 +4273,7 @@ async function pullMeterFromMod() {
 }
 
 function vanguardEvents() {
+  corpseEvents();
   vgModStatus(false);
   pullMeterFromMod();
   setInterval(pullMeterFromMod, VG_MOD_MS);
@@ -4280,6 +4487,8 @@ function showTab(name, { render = true } = {}) {
     if (name === 'shaft') renderShaft();
     if (name === 'vanguard') { renderVanguard(); pullMeterFromMod(); }
   }
+  // Needs no prices, so it also opens before they are loaded.
+  if (name === 'history') { renderHistory(); syncHistory(); }
 }
 
 function wire() {
@@ -4408,6 +4617,12 @@ function wire() {
     else return;
     save(); renderMine();
   });
+  $('#mineBody').addEventListener('click', (ev) => {
+    const key = ev.target.closest('[data-routes]')?.dataset.routes;
+    if (!key) return;
+    if (!routeOpen.delete(key)) routeOpen.add(key);
+    renderMine();
+  });
   $('#gemForgeTable tbody').addEventListener('click', (ev) => {
     const tr = ev.target.closest('tr[data-id]');
     if (tr) openDetail(tr.dataset.id);
@@ -4427,6 +4642,7 @@ function wire() {
   $('#fetchProfile').addEventListener('click', fetchProfile);
   $('#apiKey').addEventListener('change', (ev) => { setApiKey(ev.target.value.trim()); syncKeyWithMod(true); });
   keyShareEvents();
+  historyEvents();
   $('#keyBanner').addEventListener('click', (ev) => {
     if (ev.target.dataset.go !== 'settings') return;
     ev.preventDefault();
