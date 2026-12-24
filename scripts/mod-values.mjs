@@ -13,6 +13,7 @@ const { recipes, names: recipeNames } = read('recipes.json');
 const { crafts } = read('crafts.json');
 const market = read('market.json');
 const npcData = fs.existsSync(path.join(dataDir, 'npc.json')) ? read('npc.json') : { npc: {}, names: {} };
+npcData.npc.DEAD_MANS_CHESTPLATE ??= 100000; // not in Hypixel's item list, price from the wiki (as in js/app.js)
 
 const BZ_TAX = 1.25;
 const forgeRecipe = (id) => recipes.find((r) => r.id === id);

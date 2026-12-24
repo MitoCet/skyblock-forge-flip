@@ -752,7 +752,12 @@ const craftsBy = new Map();
 let extraPromise = null, npcPromise = null;
 // NPC sell prices alone (the forge tab compares them too, without the rest of the market data).
 function loadNpc() {
-  npcPromise ??= getJson(DATA_URL + 'npc.json').catch(() => null).then((n) => { npcData = n; return n; });
+  npcPromise ??= getJson(DATA_URL + 'npc.json').catch(() => null).then((n) => {
+    // Hypixel's item list has no NPC price for it; the wiki says 100,000 (read 2026-12-24).
+    if (n?.npc) n.npc.DEAD_MANS_CHESTPLATE ??= 100000;
+    npcData = n;
+    return n;
+  });
   return npcPromise;
 }
 function loadExtra() {
@@ -2081,6 +2086,44 @@ function shortText(m, c) {
   return `${anyName(r.product)} için yetmiyor: ${fmtAmt(Math.ceil(r.per - have))} ${anyName(m.ench)} eksik, sende kalır`;
 }
 
+// ---------- frozen corpse drops ----------
+// Corpse drops that no other card shows, so it is clear what they sell for and where (Mito, 2026-12-24).
+// Loot tables: hypixelskyblock.minecraft.wiki/w/Frozen_Corpses (read 2026-12-24). The other drops (gemstones,
+// Enchanted metals, Refined, Plates, metal keys, Amalgamation, Suspicious Scrap) have their own cards;
+// crystals can't be sold. [item id, corpses it drops from, forge ingredient]: ingredients start unticked,
+// because they are usually kept for the forge.
+const CORPSE_DROPS = [
+  ['GLACITE_JEWEL', 'L'], ['GOBLIN_EGG', 'L'], ['GOBLIN_EGG_GREEN', 'L'], ['GOBLIN_EGG_YELLOW', 'L'], ['GOBLIN_EGG_RED', 'L'],
+  ['GOBLIN_EGG_BLUE', 'TUV'], ['ENCHANTMENT_ICE_COLD_1', 'TUV'], ['DWARVEN_OS_METALLIC_MINIS', 'TUV'], ['DEAD_MANS_CHESTPLATE', 'TUV'],
+  ['FROZEN_SCUTE', 'TUV'], ['CAGED_WISP', 'TUV'], ['SHATTERED_PENDANT', 'V'], ['DYE_FROSTBITTEN', 'LTUV'],
+  ['BEJEWELED_HANDLE', 'L', true], ['MITHRIL_PLATE', 'TUV', true], ['SKELETON_KEY', 'TUV', true],
+];
+const CORPSE_NAMES = { L: 'Lapis', T: 'Tungsten', U: 'Umber', V: 'Vanguard' };
+function corpseDrops() {
+  return CORPSE_DROPS.map(([id, from, part]) => {
+    const n = Math.max(0, Math.floor(Number(S.refHold?.[id]) || 0));
+    const sale = bestSale(id);
+    return { id, part, n, from: [...from].map((k) => CORPSE_NAMES[k]), unit: sale.net, where: sale.where,
+      total: sale.net == null ? null : sale.net * n, used: S.mineInTotal[`CD_${id}`] ?? !part };
+  });
+}
+function corpseSection() {
+  // Most valuable first; without a price last.
+  const rows = corpseDrops().sort((a, b) => (b.unit ?? -1) - (a.unit ?? -1));
+  const used = rows.filter((r) => r.n > 0 && r.used);
+  return `<div class="card calc"><h3>Corpse dropları</h3>
+    <p class="muted small">Corpse'tan çıkan ve başka kartta olmayan itemler: tanesi kaça, nereye satılır. Adetler "Sack'lerden çek" ile sack, envanter, ender chest, storage ve personal vault'tan gelir, elle de yazabilirsin.</p>
+    <div class="table-wrap"><table><thead><tr><th>Toplama kat</th><th>Drop</th><th>Hangi corpse</th><th class="num">Elindeki</th><th class="num" title="Vergi ve AH ücreti düşülmüş, 1 adet.">Birim fiyat (net)</th><th>Nereye sat</th><th class="num">Elindekilerin değeri</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><input type="checkbox" data-mine-total="CD_${r.id}"${r.used ? ' checked' : ''} aria-label="${esc(vgName(r.id))} toplama kat"></td>
+      <td>${esc(vgName(r.id))}${thinTag(r.id)}${r.part ? ' <span class="tag" title="Forge malzemesi: Skeleton Key ya da Vanguard corpse için saklayabilirsin, o yüzden toplama kendiliğinden katılmaz.">forge / anahtar</span>' : ''}</td>
+      <td class="small">${r.from.length === 4 ? 'Hepsi' : r.from.join(', ')}</td>
+      <td class="num gem-hold"><input type="number" min="0" step="1" placeholder="0" data-ref-hold="${r.id}" value="${r.n || ''}" aria-label="${esc(vgName(r.id))} adedi"></td>
+      <td class="num">${coins(r.unit)}</td><td><span class="tag">${WHERE_LABEL[r.where] || '—'}</span></td>
+      <td class="num">${r.n ? `<b>${coins(r.total)}</b>` : '—'}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="6"><b>Toplam (tikliler)</b></td><td class="num"><b>${coins(used.reduce((t, r) => t + (r.total ?? 0), 0))}</b></td></tr></tfoot></table></div>
+    <p class="muted small">Diğer corpse dropları kendi yerinde: Enchanted Tungsten/Umber/Glacite, Refined, Plate, Tungsten/Umber Key ve Glacite Amalgamation kendi kartlarında, Suspicious Scrap ve gemstone'lar kendi görünümlerinde. Crystal'lar satılamaz.</p></div>`;
+}
+
 function renderMineTotal() {
   const box = $('#mineTotal');
   const lines = MINE.flatMap((m) => {
@@ -2095,6 +2138,11 @@ function renderMineTotal() {
   });
   const g = gemTotals();
   if (g.has) lines.push({ id: 'GEM', name: 'Gemstone', what: 'Elimdeki gemstone\'lar tablosunda seçtiğin tierlar', total: g.chosen, best: g.best, time: 0 });
+  const drops = corpseDrops().filter((r) => r.n > 0 && r.used);
+  if (drops.length) {
+    const v = drops.some((r) => r.total == null) ? null : drops.reduce((a, r) => a + r.total, 0);
+    lines.push({ id: 'CORPSE', name: 'Corpse dropları', what: `Olduğu gibi sat: ${drops.map((r) => `${fmtAmt(r.n)}× ${vgName(r.id)}`).join(', ')}`, total: v, best: v, time: 0 });
+  }
   const jobs = forgeJobs();
   if (jobs.length) {
     const v = jobs.some((j) => j.value == null) ? null : jobs.reduce((a, j) => a + j.value, 0);
@@ -2171,7 +2219,8 @@ async function renderMine() {
     }
   }
   const view = S.mineView;
-  body.innerHTML = MINE.filter((m) => view === 'all' || view === (m.view || m.id)).map(mineSection).join('');
+  body.innerHTML = MINE.filter((m) => view === 'all' || view === (m.view || m.id)).map(mineSection).join('')
+    + (view === 'all' || view === 'CORPSE' ? corpseSection() : '');
   const gem = view === 'all' || view === 'GEM';
   $('#mineGem').hidden = !gem;
   if (gem) { renderGemForge(); renderGemRank(); }
@@ -3181,7 +3230,11 @@ async function readHeld(inv, ids) {
       let list;
       try { list = nbtList(b.data); } catch (err) { console.error(place, err); continue; }
       for (const it of list) {
-        const id = it?.tag?.ExtraAttributes?.id;
+        const ex = it?.tag?.ExtraAttributes;
+        let id = ex?.id;
+        // A book with one enchantment is its Bazaar item, e.g. ENCHANTMENT_ICE_COLD_1.
+        const ench = id === 'ENCHANTED_BOOK' ? Object.entries(ex.enchantments || {}) : [];
+        if (ench.length === 1) id = `ENCHANTMENT_${ench[0][0].toUpperCase()}_${ench[0][1]}`;
         if (!want.has(id)) continue;
         const n = it.Count || 1;
         count[id] = (count[id] || 0) + n;
@@ -3231,7 +3284,7 @@ async function fetchSacks() {
     // Crafted forms (Refined, Plate, keys, Amalgamation…) often sit outside the sacks: count them in the inventory, ender chest, storage backpacks
     // and personal vault too. If those blobs can't be read, fall back to sacks only (and only when the
     // sacks hold the item at all, so typed amounts aren't wiped).
-    const refIds = [...MINE.flatMap(craftedIds), ...NEED_HELD_EXTRA];
+    const refIds = [...new Set([...MINE.flatMap(craftedIds), ...NEED_HELD_EXTRA, ...CORPSE_DROPS.map(([id]) => id)])];
     const held = await readHeld(member?.inventory, refIds);
     for (const id of refIds) {
       if (held) S.refHold = { ...S.refHold, [id]: (sacks[id] || 0) + (held.count[id] || 0) };
@@ -3516,7 +3569,7 @@ const VG_METER = {
   FLAWLESS_CITRINE_GEM: 60000, FLAWLESS_ONYX_GEM: 60000, FLAWLESS_PERIDOT_GEM: 60000,
 };
 const VG_NAMES = {
-  [VG_DYE]: 'Frostbitten Dye', SHATTERED_PENDANT: 'Shattered Locket', ENCHANTMENT_ICE_COLD_1: 'Ice Cold I kitabı',
+  [VG_DYE]: 'Frostbitten Dye', DEAD_MANS_CHESTPLATE: "Dead Man's Chestplate", SHATTERED_PENDANT: 'Shattered Locket', ENCHANTMENT_ICE_COLD_1: 'Ice Cold I kitabı',
   AQUAMARINE_CRYSTAL: 'Aquamarine Crystal', CITRINE_CRYSTAL: 'Citrine Crystal', ONYX_CRYSTAL: 'Onyx Crystal',
   OPAL_CRYSTAL: 'Opal Crystal', PERIDOT_CRYSTAL: 'Peridot Crystal',
 };

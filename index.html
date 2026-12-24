@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261224a">
+  <link rel="stylesheet" href="css/style.css?v=20261224b">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261224a" defer></script>
+  <script src="js/app.js?v=20261224b" defer></script>
 </head>
 <body>
   <header class="top">
@@ -336,7 +336,7 @@
       </div>
       <div class="live">
         <button id="mineSackBtn" class="primary sack-btn" type="button">Sack'lerden çek</button>
-        <span id="mineSackStatus" class="muted small sack-status">Tungsten, Umber, Glacite, Mithril, Titanium, Hard Stone, Refined Mineral, Glossy Gemstone, Suspicious Scrap ve gemstone adetlerini profilindeki sack'lerden doldurur; Refined ve Plate'leri sack'ler yanında envanter, ender chest ve storage'dan da sayar; forgede olan Refined, Plate, Glacite Amalgamation ve Perfect gemstone'ları da gösterir.</span>
+        <span id="mineSackStatus" class="muted small sack-status">Tungsten, Umber, Glacite, Mithril, Titanium, Hard Stone, Refined Mineral, Glossy Gemstone, Suspicious Scrap ve gemstone adetlerini profilindeki sack'lerden doldurur; Refined, Plate ve corpse droplarını sack'ler yanında envanter, ender chest ve storage'dan da sayar; forgede olan Refined, Plate, Glacite Amalgamation ve Perfect gemstone'ları da gösterir.</span>
       </div>
       <div class="seg" role="radiogroup" aria-label="Gösterilen">
         <label><input type="radio" name="mineView" value="all" data-setting="mineView"> Hepsi</label>
@@ -349,6 +349,7 @@
         <label><input type="radio" name="mineView" value="OTHER" data-setting="mineView"> Refined Mineral / Glossy / Scrap</label>
         <label><input type="radio" name="mineView" value="GEM" data-setting="mineView"> Gemstone</label>
         <label><input type="radio" name="mineView" value="COAL" data-setting="mineView"> Coal</label>
+        <label><input type="radio" name="mineView" value="CORPSE" data-setting="mineView"> Corpse dropları</label>
         <label><input type="radio" name="mineView" value="ORE" data-setting="mineView"> Ore (Iron, Gold…)</label>
       </div>
       <div class="controls">
