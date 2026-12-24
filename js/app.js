@@ -3704,7 +3704,7 @@ function vgMeterPlan(found, id, cost) {
   const share = Math.min(1, m.gain / m.need);
   const whenFull = m.base.ev + share * (m.sureEv - m.base.ev);
   return {
-    ...m, n, before: 1 - alive, wait, wait0: 1 / m.hit0, every, keys: n * cost,
+    ...m, n, before: 1 - alive, wait, wait0: 1 / m.hit0, every, everyFull: 1 / (share + (1 - share) * m.hit0), keys: n * cost,
     profit: loot - n * cost, profit0: n * (m.base.ev - cost),
     always: always - m.base.ev, whenFull: whenFull - m.base.ev, best: Math.max(always, whenFull) - m.base.ev,
   };
@@ -3718,11 +3718,8 @@ function vgMeterCard(found, cost) {
   const sel = plans.find((x) => x.id === S.vgMeter) || top;
   const name = (x) => esc(vgName(x.id));
   const num = (v) => v.toLocaleString('tr-TR', { maximumFractionDigits: v < 100 ? 1 : 0 });
-  // Within 2% of each other: the one that needs no switching.
-  const how = (x) => (x.whenFull > x.always + Math.abs(x.always) * 0.02 ? 'meter dolana kadar seçme, dolunca seç' : 'baştan seç, seçili kalsın');
   const stat = (k, v, cl = '', title = '') => `<div class="stat"${title ? ` title="${esc(title)}"` : ''}><div class="k">${k}</div><div class="v ${cl}">${v}</div></div>`;
   const html = `<div class="card calc"><h3>RNG Meter (pity): hangisini seçmeli?</h3>
-    <p><b>En iyi seçim: ${name(top)}</b> (${how(top)}). Uzun vadede corpse başına <b class="${vgCls(top.best)}">${vgSigned(top.best)}</b> ekler: hiç seçmezsen ortalama <b class="${vgCls(base)}">${vgSigned(base)}</b>, bununla <b class="${vgCls(base + top.best)}">${vgSigned(base + top.best)}</b>.</p>
     <h3>${name(sel)} garantilenene kadar${sel.id === S.vgMeter ? ' (senin seçimin)' : ''}: ${S.vgFrom === 'zero' ? '0 XP\'den' : `senin pity'nden (${fmtInt(vgStored())} XP)`}</h3>
     <div class="stats">
       ${stat('Garantiye kalan', `${fmtInt(sel.n)} corpse`, '', `Son corpse garantili olan. Her Vanguard corpse ${fmtInt(sel.gain)} XP, gereken ${fmtInt(sel.need)} XP.`)}
@@ -3751,7 +3748,33 @@ function vgMeterCard(found, cost) {
     </tbody></table></div>
     <p class="muted small">Meter kuralları (<a href="https://hypixelskyblock.minecraft.wiki/w/RNG_Meters" target="_blank" rel="noopener">wiki</a>): seçili dropun şansı meter doldukça artar (en çok ×3), dolunca garanti çıkar ve gereken XP düşülür. Dolmadan kendiliğinden çıkarsa meter 0'a döner. Başka drop çıkması meter'ı etkilemez. Hiçbir şey seçili değilken de XP birikir.</p>
     <p class="muted small">Wiki'de yazmadığı için kabul edilenler: corpse'un XP'si bir sonraki corpse'tan itibaren sayılır; garantili drop bir roll'un yerini alır ve adedi ağırlıklara göre ortalamadır. Crystal'lar tabloda yok: coin getirmezler, etkileri 'Crystal'ların etkisi'nde. Arada açtığın Lapis/Tungsten/Umber corpse'larda seçili dropun çıkıp meter'ı sıfırlaması hesapta yok (Shattered Locket sadece Vanguard'dan çıkar).</p></div>`;
-  return { html, top, base };
+  return { html, top, base, own: plans.find((x) => x.id === S.vgMeter) };
+}
+
+// The answer first: is it worth it in the long run (best drop, better way to use the meter), and which way is
+// better: keeping the drop selected, or selecting it only when the meter is full.
+function vgLongRun({ top, base, own }, save, next) {
+  const net = base + top.best, name = esc(vgName(top.id));
+  const full = top.whenFull > top.always;
+  const diff = Math.abs(top.whenFull - top.always);
+  const num = (v) => v.toLocaleString('tr-TR', { maximumFractionDigits: v < 100 ? 1 : 0 });
+  const way = (title, text, gain, every, best) => `<div class="vg-way${best ? ' win' : ''}"><h4>${title}${best ? ' <span class="tag pos">daha kârlı</span>' : ''}</h4>
+    <p class="big ${vgCls(base + gain)}">${vgSigned(base + gain)}</p><p class="muted small">corpse başına · 100 corpse'ta ${vgSigned((base + gain) * 100)}</p>
+    <p class="small">${text}${every ? ` Ortalama ${num(every)} corpse'ta bir ${name}.` : ''}</p></div>`;
+  const ownBest = own && own !== top ? base + own.best : null;
+  return `<div class="card vg-verdict ${net > 0 ? 'good' : 'bad'}">
+    <p class="big ${vgCls(net)}">Uzun vadede ${net > 0 ? 'değer' : 'değmez'}: corpse başına ortalama ${vgSigned(net)}</p>
+    <p>RNG Meter'da en iyi seçim <b>${name}</b>. ${full
+    ? `<b>Dolunca seçmek</b>, hep seçili tutmaktan corpse başına <b class="pos">${coins(diff)}</b> daha kârlı`
+    : `<b>Hep seçili tutmak</b>, dolunca seçmekten corpse başına <b class="pos">${coins(diff)}</b> daha kârlı`}${diff < Math.abs(top.best) * 0.05 ? ' (fark küçük)' : ''}.</p>
+    <div class="vg-ways">
+      ${way('Hep seçili', 'Meter doldukça şansı artar (en çok ×3), ama dolmadan çıkarsa meter 0\'a döner.', top.always, top.every, !full)}
+      ${way('Dolunca seç', 'Meter seçim yokken de dolar, hiç sıfırlanmaz. Dolunca seç, garantili çıkınca seçimi kaldır.', top.whenFull, top.everyFull, full)}
+      ${way('Hiç seçme', 'Meter kullanılmaz, sadece normal şanslar.', 0, top.wait0, false)}
+    </div>
+    ${ownBest == null ? '' : `<p>Senin seçimin ${esc(vgName(own.id))} ile: hep seçili <b class="${vgCls(base + own.always)}">${vgSigned(base + own.always)}</b>, dolunca seç <b class="${vgCls(base + own.whenFull)}">${vgSigned(base + own.whenFull)}</b>.</p>`}
+    <p>Uzun vadede başa baş için Skeleton Key en fazla <b>${coins((top.base.ev + top.best) / (1 - save))}</b> olmalı. ${S.vgFrom === 'zero' ? '0 XP' : 'Şu anki pity\'n'} ile sıradaki corpse: <b class="${vgCls(next)}">${vgSigned(next)}</b>.</p>
+  </div>`;
 }
 
 function vgKeyCosts() {
@@ -3775,6 +3798,7 @@ async function renderVanguard() {
     + Object.entries(VG_METER).map(([id, xp]) => `<option value="${id}">${esc(vgName(id))} (${fmtInt(xp)} XP)</option>`).join('');
   meter.value = S.vgMeter;
 
+  $('#vgTop').innerHTML = '';
   const c = vgCalc(found);
   const costs = vgKeyCosts();
   const key = costs[S.vgKey] ?? costs.buy;
@@ -3792,16 +3816,13 @@ async function renderVanguard() {
   const jackpotAvg = jackpot.reduce((s, x) => s + x.avg, 0);
   const rare = 1 - jackpot.reduce((s, x) => s * (1 - x.once), 1);
   const plain = net - jackpotAvg;
-  const word = net > 0 ? 'Değer' : 'Değmez';
   const missing = c.drops.filter((x) => !x.crystal && x.sale.net == null).map((x) => vgName(x.id));
   const own = VG_CRYSTALS.filter((id) => found[id]).length;
 
-  const verdict = `<div class="card vg-verdict ${net > 0 ? 'good' : 'bad'}">
-    <p class="big ${cls(net)}">${word}: ${c.need ? 'sıradaki corpse' : 'corpse başına'} ortalama ${signed(net)}</p>
+  const verdict = `<div class="card calc"><h3>${c.need ? 'Sıradaki corpse' : 'Bir corpse, meter\'sız'}: ortalama <span class="${cls(net)}">${signed(net)}</span></h3>
     <p>Bir Vanguard corpse ortalama <b>${coins(c.ev)}</b> verir, anahtar <b>${coins(cost)}</b>. ${net > 0 && plain < 0
     ? `Ama kâr Shattered Locket ve Frostbitten Dye'a bağlı: ikisi çıkmazsa (corpse'ların ${pct(1 - rare, 1)}'i) ortalama <b class="neg">${signed(plain)}</b>.`
     : `Shattered Locket ve Frostbitten Dye'ı hiç saymasan ortalama <b class="${cls(plain)}">${signed(plain)}</b>.`}</p>
-    ${pity.top ? `<p>RNG Meter'da en iyi seçimle (<b>${esc(vgName(pity.top.id))}</b>) uzun vadede corpse başına ortalama <b class="${cls(pity.base + pity.top.best)}">${signed(pity.base + pity.top.best)}</b>${net <= 0 && pity.base + pity.top.best > 0 ? ', yani çok corpse açarsan değer' : ''}.</p>` : ''}
     <div class="stats">
       ${stat('Beklenen loot', coins(c.ev))}
       ${stat('Anahtar maliyeti', coins(cost), '', save ? `${coins(key)} × (1 − ${pct(save, 0)} Resourceful)` : '')}
@@ -3869,6 +3890,7 @@ async function renderVanguard() {
     <p class="muted small">Coin'e çevrilmeyenler: corpse başına 25.000–50.000 Glacite Powder, 5.000 HotM XP, 25.000 Frozen Corpse RNG Meter XP. Hesapta olmayan: Dead Man's Chestplate (0.27.2'de eklendi, wiki'de Vanguard şansı yazmıyor; 100k'ya NPC'ye satılır, çıktıkça diğer dropların şansını biraz düşürür). Vanguard corpse'a gelene kadar harcanan süre de sayılmaz.</p>
     <p class="muted small">Ağırlıklar ve roll sayıları: <a href="https://hypixelskyblock.minecraft.wiki/w/Frozen_Corpses" target="_blank" rel="noopener">Hypixel SkyBlock Wiki, Frozen Corpses</a> (2026-12-23). Fiyatlar güncel kayıttan, vergi ve AH ücretleri düşülmüş.</p></div>`;
 
+  if (pity.top) $('#vgTop').innerHTML = vgLongRun(pity, save, net);
   body.innerHTML = verdict + pity.html + luck + crystals + keyTable + table + how;
 }
 
