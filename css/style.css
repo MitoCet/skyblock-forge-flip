@@ -271,3 +271,9 @@ button.h-del { color: var(--bad); }
   .h-list { max-height: 50vh; }
 }
 #histBookWrap[hidden] { display: none; }
+
+/* Ways to sell one drop, opened under its row. */
+button.link { background: none; border: 0; padding: 2px 0; color: var(--text-secondary); text-decoration: underline; cursor: pointer; }
+button.link:hover { color: var(--text-primary); }
+.routes-row > td { background: var(--surface-2); padding: 8px 12px; }
+.routes + .routes { margin-top: 10px; }
