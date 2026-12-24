@@ -45,7 +45,7 @@ h3 { font-size: 15px; margin: 16px 0 8px; }
 
 .tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab {
-  background: none; border: 0; color: var(--text-secondary); padding: 10px 14px; cursor: pointer;
+  background: none; border: 0; color: var(--text-secondary); padding: 10px 9px; cursor: pointer;
   border-bottom: 2px solid transparent; font: inherit; white-space: nowrap;
 }
 .tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
@@ -228,3 +228,46 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 #vgMine button { margin-top: 8px; }
 .mc-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .mc-loot { min-width: 260px; font-size: 13px; color: var(--text-secondary); }
+
+/* Geçmiş (js/history.js) */
+.h-sets { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; color: var(--text-secondary); padding-bottom: 6px; }
+.h-grid { display: grid; grid-template-columns: minmax(300px, 5fr) 7fr; gap: 12px; margin-top: 12px; align-items: start; }
+.h-list { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); max-height: 78vh; overflow-y: auto; }
+.h-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text-primary); padding: 8px 12px; cursor: pointer; }
+.h-item:hover { background: var(--surface-2); }
+.h-item.on { background: #22344d; box-shadow: inset 3px 0 0 var(--accent); }
+.h-top, .h-info, .h-line { display: flex; justify-content: space-between; gap: 10px; }
+.h-top { font-variant-numeric: tabular-nums; }
+.h-info { font-size: 12px; color: var(--text-muted); margin-top: 2px; flex-wrap: wrap; }
+.h-none { padding: 12px; }
+.h-live, .h-head { color: #e8c14d; }
+.h-cat { color: #7fd4ff; }
+.h-tag { color: #d6a5ee; }
+.h-fiesta { color: #f0a92e; }
+.h-detail { gap: 6px; }
+.h-detail h3 { margin-top: 10px; }
+.h-detail .stats { margin-top: 0; }
+.h-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.h-title h3 { margin: 0; }
+.h-edit { margin: 8px 0 0; }
+button.h-del { color: var(--bad); }
+.h-line { font-size: 13px; font-variant-numeric: tabular-nums; }
+.h-line > :last-child { white-space: nowrap; }
+.h-line.cat { margin-top: 6px; font-size: 14px; }
+.h-line.type { padding-left: 12px; }
+.h-line.sub { padding-left: 24px; color: var(--text-secondary); }
+.h-line.sub.neg { color: var(--bad); }
+.h-text { color: var(--text-primary); }
+.h-muted { color: var(--text-muted); }
+.h-good { color: var(--good); }
+.h-bad { color: var(--bad); }
+.h-hand { color: #f0a050; }
+.h-fam { width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; cursor: pointer; text-align: left; font-family: inherit; }
+.h-more { margin-top: 12px; }
+.h-more summary { cursor: pointer; }
+.h-more[open] summary { margin-bottom: 10px; }
+@media (max-width: 860px) {
+  .h-grid { grid-template-columns: 1fr; }
+  .h-list { max-height: 50vh; }
+}
+#histBookWrap[hidden] { display: none; }
