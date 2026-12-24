@@ -4,9 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261224c">
+  <link rel="stylesheet" href="css/style.css?v=20261224d">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/app.js?v=20261224c" defer></script>
+  <script src="js/history.js?v=20261224d" defer></script>
+  <script src="js/app.js?v=20261224d" defer></script>
 </head>
 <body>
   <header class="top">
@@ -28,6 +29,7 @@
     <button class="tab" data-tab="pets">Pet leveling</button>
     <button class="tab" data-tab="shaft">Mineshaft</button>
     <button class="tab" data-tab="vanguard">Vanguard corpse</button>
+    <button class="tab" data-tab="history">Geçmiş</button>
     <button class="tab" data-tab="settings">Profil ve ayarlar</button>
   </nav>
 
@@ -555,6 +557,36 @@
         </div>
       </div>
       <div id="vgBody"><div class="empty">Yükleniyor…</div></div>
+    </section>
+
+    <section id="tab-history" class="panel">
+      <p id="histStatus" class="small" role="status"></p>
+      <div id="histEmpty" class="empty">Burada moddaki session geçmişin (/kazanc gecmis) görünecek. Oyunu mod ile aç ve bu sekmeyi açık tut; kendiliğinden gelir, sonra oyun kapalıyken de bakabilirsin.</div>
+      <div id="histBody" hidden>
+        <div class="controls">
+          <label id="histBookWrap" hidden>Oyun profili <select id="histBook"></select></label>
+          <label>Yöntem <select id="histTag"></select></label>
+          <label>Mining Fiesta <select id="histFiesta"><option value="">Hepsi</option><option value="var">Var</option><option value="yok">Yok</option></select></label>
+          <span class="h-sets" title="Moddaki ayarlarla aynı. Lapis hep sayılır; bütün sessionlar için geçerli.">Sayılan paralı corpse'lar:
+            <label class="check"><input type="checkbox" data-h-set="TUNGSTEN"> Tungsten</label>
+            <label class="check"><input type="checkbox" data-h-set="UMBER"> Umber</label>
+            <label class="check"><input type="checkbox" data-h-set="VANGUARD"> Vanguard</label>
+            <label class="check"><input type="checkbox" data-h-set="keys"> Anahtarı düş</label>
+          </span>
+        </div>
+        <div class="stats" id="histTotals"></div>
+        <div class="h-grid">
+          <div class="h-list" id="histList"></div>
+          <div class="card h-detail" id="histDetail"></div>
+        </div>
+        <details class="card h-more">
+          <summary>Etiketler ve diğer ayarlar</summary>
+          <ul class="plain" id="histTags"></ul>
+          <div class="controls"><button type="button" class="ghost" id="histTagAdd">+ Yeni etiket</button>
+            <label class="check" title="Sack mesajı gelmeyen itemler kendiliğinden eklenir (moddaki Oto düzelt)."><input type="checkbox" data-h-set="autoFix"> Oto düzelt</label>
+            <button type="button" class="ghost h-del" id="histDeleteAll">Bütün session'ları sil</button></div>
+        </details>
+      </div>
     </section>
 
     <section id="tab-settings" class="panel">

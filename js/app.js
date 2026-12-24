@@ -72,7 +72,7 @@ function effective() {
 // The open tab lives in the URL hash (#mine), so a refresh or a shared link opens the same tab.
 // Scroll position, search boxes, open rows and the open detail window are kept in sessionStorage:
 // they come back on refresh but a new visit starts clean.
-const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'vanguard', 'settings'];
+const TABS = ['best', 'compare', 'npc', 'craft', 'sellcraft', 'mine', 'plan', 'pets', 'shaft', 'vanguard', 'history', 'settings'];
 const SEARCHES = ['search', 'npcSearch', 'craftSearch', 'scSearch'];
 let V = { scroll: {}, search: {}, craftOpen: null, scOpen: null, detail: null };
 try { V = { ...V, ...JSON.parse(sessionStorage.getItem('forgeflip-view') || '{}') }; } catch { /* blocked */ }
@@ -4280,6 +4280,8 @@ function showTab(name, { render = true } = {}) {
     if (name === 'shaft') renderShaft();
     if (name === 'vanguard') { renderVanguard(); pullMeterFromMod(); }
   }
+  // Needs no prices, so it also opens before they are loaded.
+  if (name === 'history') { renderHistory(); syncHistory(); }
 }
 
 function wire() {
@@ -4427,6 +4429,7 @@ function wire() {
   $('#fetchProfile').addEventListener('click', fetchProfile);
   $('#apiKey').addEventListener('change', (ev) => { setApiKey(ev.target.value.trim()); syncKeyWithMod(true); });
   keyShareEvents();
+  historyEvents();
   $('#keyBanner').addEventListener('click', (ev) => {
     if (ev.target.dataset.go !== 'settings') return;
     ev.preventDefault();
