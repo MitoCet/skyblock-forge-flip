@@ -3870,6 +3870,7 @@ async function renderVanguard() {
   meter.value = S.vgMeter;
 
   $('#vgTop').innerHTML = '';
+  renderCorpses();
   const c = vgCalc(found);
   const costs = vgKeyCosts();
   const key = costs[S.vgKey] ?? costs.buy;
@@ -4059,6 +4060,7 @@ async function pullMeterFromMod() {
       if (open) renderVanguard();
     }
     vgModStatus(true);
+    await pullCorpsesFromMod();
   } catch {
     // Refused at once while not blocked = nothing listens there: the game is closed.
     if (!((slow || (await modAccess()) === 'denied') && await vgModBlocked())) vgModStatus(false);
@@ -4067,6 +4069,7 @@ async function pullMeterFromMod() {
 }
 
 function vanguardEvents() {
+  corpseEvents();
   vgModStatus(false);
   pullMeterFromMod();
   setInterval(pullMeterFromMod, VG_MOD_MS);

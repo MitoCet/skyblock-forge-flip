@@ -219,3 +219,12 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 #tab-vanguard .seg { align-self: flex-start; margin-bottom: 0; }
 .vg-meter th { white-space: normal; vertical-align: bottom; }
 .vg-meter td:first-child { white-space: nowrap; }
+#vgMine { margin-bottom: 12px; }
+#vgMine .calc td, #vgMine .calc th { padding: 6px 10px; }
+#vgMine tr.now td { background: var(--surface-2); font-weight: 600; }
+#vgMine h4 { margin: 14px 0 6px; font-size: 14px; }
+#vgMine details { margin-top: 10px; }
+#vgMine summary { cursor: pointer; margin-bottom: 6px; }
+#vgMine button { margin-top: 8px; }
+.mc-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.mc-loot { min-width: 260px; font-size: 13px; color: var(--text-secondary); }
