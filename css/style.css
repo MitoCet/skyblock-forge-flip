@@ -205,6 +205,11 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 .vg-verdict .stats { margin-top: 0; }
 .vg-crystals { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .vg-gap { margin-top: 12px; }
+.vg-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.vg-way { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.vg-way.win { border: 2px solid var(--good); }
+.vg-way h4 { margin: 0 0 4px; font-size: 14px; }
+.vg-way .big { font-size: 20px; }
 #vgBody .calc td, #vgBody .calc th { padding: 6px 10px; }
 #vgBody tr.off td { opacity: .5; }
 #vgBody tr.now td { background: var(--surface-2); font-weight: 600; }
