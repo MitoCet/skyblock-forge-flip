@@ -2142,7 +2142,7 @@ const DROP_GROUPS = [
     ] },
   { id: 'FOSSIL', name: 'Fosil ve Glacite dropları', from: 'Nereden',
     intro: `Fossil Excavator'dan, mineshaft'tan ve Glacite moblarından gelenler. ${HELD_FROM} Essence miktarı profilinden okunur.`,
-    foot: 'Glacite Jewel Corpse dropları\'nda, Glacite Amalgamation Glacite kartında, Suspicious Scrap kendi görünümünde. Fosil petlerinin çoğunu forgelamak için HotM VII ve fosili bir kez Dr. Stone'a bağışlamış olmak gerekir.',
+    foot: 'Glacite Jewel Corpse dropları\'nda, Glacite Amalgamation Glacite kartında, Suspicious Scrap kendi görünümünde. Fosil petlerinin çoğunu forgelamak için HotM VII ve fosili bir kez Dr. Stone\'a bağışlamış olmak gerekir.',
     items: [
       ['ESSENCE_FOSSIL', 'Excavator, mineshaft fosil blokları'],
       ...['FOOTPRINT_FOSSIL', 'WEBBED_FOSSIL', 'SPINE_FOSSIL', 'TUSK_FOSSIL', 'CLUBBED_FOSSIL', 'UGLY_FOSSIL'].map((id) => [id, 'Excavator']),
