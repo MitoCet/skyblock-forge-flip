@@ -3509,9 +3509,13 @@ async function fetchSacks() {
       if (held) S.refHold = { ...S.refHold, [id]: (sacks[id] || 0) + (held.count[id] || 0) };
       else if (id in sacks) S.refHold = { ...S.refHold, [id]: sacks[id] || 0 };
     }
-    // Essences are a currency of the profile; pets (ids with ';') are typed by hand and left alone.
-    const essence = member?.currencies?.essence;
-    if (essence) for (const id of dropIds.filter((x) => x.startsWith('ESSENCE_'))) S.refHold = { ...S.refHold, [id]: Math.floor(essence[id.slice(8)]?.current || 0) };
+    // Essences are a currency of the profile, except Fossil Essence: Hypixel keeps that one as
+    // glacite_player_data.fossil_dust. Pets (ids with ';') are typed by hand and left alone.
+    const essence = member?.currencies?.essence, glacite = member?.glacite_player_data;
+    for (const id of dropIds.filter((x) => x.startsWith('ESSENCE_'))) {
+      const n = id === 'ESSENCE_FOSSIL' ? glacite && (glacite.fossil_dust || 0) : essence && (essence[id.slice(8)]?.current || 0);
+      if (n != null) S.refHold = { ...S.refHold, [id]: Math.floor(n) };
+    }
     const got = [];
     for (const b of BLOCKS) {
       const raw = Object.entries(b.also || {}).reduce((t, [id, n]) => t + (sacks[id] || 0) * n, sacks[b.raw] || 0);
