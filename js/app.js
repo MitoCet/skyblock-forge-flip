@@ -135,6 +135,13 @@ async function modAccess() {
   }
   return null;
 }
+/** What to do when the browser keeps this site from the game; '' = the browser is not the reason. */
+async function modAccessHint() {
+  const state = await modAccess();
+  if (state === 'prompt') return 'Adres çubuğunun altındaki soruda <b>kararımı hatırla</b> kutusunu işaretleyip <b>İzin ver</b>\'e bas; kutu işaretlenmezse izin bir süre sonra biter.';
+  if (state === 'denied') return 'Adres çubuğunun solundaki izin simgesinden bu sitenin <b>bu cihazdaki uygulamalara</b> erişim engelini kaldır, sonra sayfayı yenile.';
+  return '';
+}
 let modQueue = Promise.resolve();
 /**
  * POST to the mod's listener. One at a time: Firefox (153+) asks before a site may reach this computer, and with two
@@ -2474,8 +2481,8 @@ function perfectRoute(label, product, inputs, stages) {
 // keeps the choice in the browser and lists what is needed: held, crafted from held lower forms
 // (Rough → Flawed → Fine, raw → Enchanted…), bought. Suggested: a ticked item ("Önerilecek itemler") that needs
 // nothing bought (best per hour; Tungsten/Umber follow the card's most profitable route), else Glacite Amalgamation while the held Glacite covers it (Mito). Forge-made inputs (Plate's Refined,
-// Amalgamation…) are not forged here: they are held or bought. "Mod için kopyala" gives the list to
-// the Minecraft mod (/kazanc forge yukle reads it from the clipboard).
+// Amalgamation…) are not forged here: they are held or bought. "Moda gönder" gives the list to
+// the Minecraft mod at once; "Mod için kopyala" is the fallback (/kazanc forge yukle reads it from the clipboard).
 const PLAN_PREFIX = 'MPC-PLAN1 ';
 // Ticked by default in "Önerilecek itemler": Tungsten/Umber Plate, Perfect Plate, Refined Tungsten/Umber (Mito, 2026-11-14),
 // Tungsten/Umber Key and Skeleton Key (Mito, 2026-11-15), Refined Diamond/Mithril/Titanium (Mito, 2026-12-04).
@@ -2764,8 +2771,9 @@ function renderPlan() {
     ${top.length ? `<div class="table-wrap"><table><thead><tr><th>Item</th><th class="num">Gerekli</th><th class="num">Sende</th><th class="num">Craftla</th><th class="num">Satın al</th><th class="num">Maliyet</th></tr></thead>
     <tbody>${needRows}<tr><td colspan="5"><b>Satın alma toplamı</b></td><td class="num"><b>${coins(cost)}</b></td></tr></tbody></table></div>` : '<p class="muted small">Plan boş.</p>'}
     <p class="muted small">Sende: sack'ler (gemler, ham ve Enchanted) ve "Sack'lerden çek"in saydığı Refined/Plate/Amalgamation (sack, envanter, ender chest, storage). Eksik önce sendeki alt biçimden craftlanır (160 ham → Enchanted, 80 Rough → Flawed, 80 Flawed → Fine); kalan seçili alış yöntemiyle satın alınır.</p>
-    <p><button type="button" class="primary" data-plan-copy ${top.length ? '' : 'disabled'}>📋 Mod için kopyala</button>
-      <span class="muted small" id="planCopyStatus">Oyunda <b>/kazanc forge yukle</b> yaz (ya da /kazanc menüsünde "Forge planını panodan yükle"): mod solda alışveriş listesini gösterir.</span></p>`;
+    <p><button type="button" class="primary" data-plan-send ${top.length ? '' : 'disabled'}>Moda gönder</button>
+      <button type="button" data-plan-copy ${top.length ? '' : 'disabled'}>📋 Mod için kopyala</button>
+      <span class="small" id="planModStatus" role="status"><span class="muted">Oyun açıkken <b>Moda gönder</b>'e bas: mod solda alışveriş listesini gösterir. Olmazsa <b>Mod için kopyala</b>, sonra oyunda <b>/kazanc forge yukle</b>.</span></span></p>`;
 }
 // ---------- forge plan picker ----------
 // A dialog with every forge recipe for one slot: search, category, sort, "only what I can make from held".
@@ -2904,6 +2912,30 @@ function planChange(el) {
   fp.savedAt = Date.now();
   save(); renderPlan();
 }
+/** Sends the plan to the game. The tab may be drawn again while it waits, so the status line is looked up each time. */
+async function planSend() {
+  const status = (html) => { const el = $('#planModStatus'); if (el) el.innerHTML = html; };
+  const plan = forgePlan();
+  status('<span class="muted">Gönderiliyor…</span>');
+  let done = false, slow = false;
+  // No answer yet: the browser may be asking for permission right now.
+  const waiting = setTimeout(async () => { slow = true; const hint = await modAccessHint(); if (hint && !done) status(hint); }, 1500);
+  try {
+    const { ok, text } = await modFetch('forge', planText(plan, planNeeds(plan)));
+    done = true;
+    if (ok) status('<b class="pos">✓ Moda gönderildi.</b> Liste oyunda solda.');
+    else if (text === 'not found') status('<b class="neg">Mod eski, planı doğrudan alamıyor.</b> Oyunda <b>/kazanc update</b> yaz ya da şimdilik <b>Mod için kopyala</b>\'yı kullan.');
+    else status(`<b class="neg">Mod planı almadı:</b> ${esc(text)}`);
+  } catch {
+    done = true;
+    const hint = await modAccessHint();
+    // Refused at once while not blocked = nothing listens there: the game is closed.
+    if (hint && (slow || (await modAccess()) === 'denied')) status(`<b class="neg">Tarayıcı moda bağlanmaya izin vermiyor.</b> ${hint}`);
+    else status(`<b class="neg">Moda ulaşılamadı.</b> Oyun açık mı? Olmazsa <b>Mod için kopyala</b>, sonra oyunda <b>/kazanc forge yukle</b>.${hint ? ` Oyun açıksa tarayıcı iznine bak: ${hint}` : ''}`);
+  } finally {
+    clearTimeout(waiting);
+  }
+}
 async function planClick(ev) {
   const el = ev.target;
   if (el.closest('[data-allow-open]')) { planAllowOpen(); return; }
@@ -2912,10 +2944,12 @@ async function planClick(ev) {
   if ('planReset' in el.dataset) {
     S.forgePlan = { count: S.forgePlan.count, pick: {}, savedAt: 0 };
     save(); renderPlan();
+  } else if ('planSend' in el.dataset) {
+    await planSend();
   } else if ('planCopy' in el.dataset) {
     const plan = forgePlan();
     const text = planText(plan, planNeeds(plan));
-    const status = $('#planCopyStatus');
+    const status = $('#planModStatus');
     try {
       await navigator.clipboard.writeText(text);
       status.innerHTML = '<b class="pos">✓ Kopyalandı.</b> Oyunda <b>/kazanc forge yukle</b> yaz.';
@@ -4225,11 +4259,9 @@ function vgModStatus(live, old) {
 }
 /** The browser keeps this site from the game (a permission given without 'remember' ends by itself): say what to do. True = that is why. */
 async function vgModBlocked() {
-  const state = await modAccess();
-  if (state !== 'prompt' && state !== 'denied') return false;
-  $('#vgMod').innerHTML = `<b class="neg">Tarayıcı moda bağlanmaya izin vermiyor, pity güncellenemiyor.</b> ${state === 'prompt'
-    ? 'Adres çubuğunun altındaki soruda <b>kararımı hatırla</b> kutusunu işaretleyip <b>İzin ver</b>\'e bas; kutu işaretlenmezse izin bir süre sonra biter.'
-    : 'Adres çubuğunun solundaki izin simgesinden bu sitenin <b>bu cihazdaki uygulamalara</b> erişim engelini kaldır, sonra sayfayı yenile.'}`;
+  const hint = await modAccessHint();
+  if (!hint) return false;
+  $('#vgMod').innerHTML = `<b class="neg">Tarayıcı moda bağlanmaya izin vermiyor, pity güncellenemiyor.</b> ${hint}`;
   return true;
 }
 let vgModBusy = false;
