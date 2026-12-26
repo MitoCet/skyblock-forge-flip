@@ -1533,7 +1533,7 @@ function renderGemRank() {
     <div class="table-wrap"><table><thead><tr><th>Gemstone</th>${[...Array(n).keys()].map((i) => `<th>${i + 1}.</th>`).join('')}</tr></thead><tbody>
     ${rows.map((r) => `<tr><td>${esc(r.name)}</td>${r.tiers.map((x, i) => `<td class="${x.label === r.pick ? 'best' : x.label === 'Fine' || x.label === 'Flawless' ? '' : 'dim'}"><b>${x.label}</b>${x.where === 'npc' ? ' <span class="tag">NPC</span>' : thinTag(x.id)} <span class="muted small">${coins(x.per)}${i > 0 && r.tiers[0].per > 0 ? ` <span class="nowrap">(−%${((1 - x.per / r.tiers[0].per) * 100).toFixed(1)})</span>` : ''}</span></td>`).join('')}${'<td></td>'.repeat(n - r.tiers.length)}</tr>`).join('')}
     </tbody></table></div>
-    <h3>Elimdeki gemstone'lar</h3>
+    <h3 id="gemHeld">Elimdeki gemstone'lar</h3>
     <label class="check" title="Fine'a craftlanamayacak kadar az kalan Rough ve Flawed gemler varsayılan olarak toplama katılmaz."><input type="checkbox" id="gemCountLow"${S.gemCountLow ? ' checked' : ''}> Fine'a craftlanamayan Rough/Flawed artıklarını da hesaba kat</label>
     <p class="muted small">Her tierdan kaç tane olduğunu yaz. Gemler sadece yukarı craftlanır (80 tane = 1 üst tier), üst tier aşağı çevrilemez, o yüzden elindeki üst tierlar en az o tierda satılır. Tam craft'a yetmeyen artanlar bulundukları tierda satılır. "En kârlı" seçeneği gemleri Fine'a kadar ya da Flawless'a kadar craftlayıp satmaktan hangisi daha çok kazandırıyorsa onu kullanır, çünkü Rough ve Flawed fiyatları büyük satışta tutmaz (sıralamada yine görünürler). "Ne yapmalı" sütunundan kendi seçtiğin tieri da hesaplatabilirsin.</p>
     <div class="table-wrap"><table><thead><tr><th>Gemstone</th>${GEM_TIERS.map(([, label]) => `<th>${label}</th>`).join('')}<th>Ne yapmalı</th><th>Sonuç (net)</th></tr></thead><tbody>
@@ -2044,7 +2044,7 @@ function mineSection(m) {
       <td class="num">${r.demand == null ? '—' : `${coins(r.demand)}/hf`}</td>
     </tr>`;
   }).join('');
-  return `<div class="card calc">
+  return `<div class="card calc" data-mine-card="${m.id}">
     <h3>${m.name}${(() => {
       const jobs = forgeJobs().filter((j) => [m.refined, m.plate, m.key].includes(j.id));
       return jobs.length ? ` <span class="tag" title="Son çekimde forgede.">Forgede: ${esc(forgeSummary(jobs))}</span>` : '';
@@ -2393,7 +2393,7 @@ function renderMineTotal() {
     ${shown.map((l) => {
       const d = l.total != null && l.best != null ? l.total - l.best : null;
       return `<tr${inTotal(l.id) ? '' : ' class="dim"'}><td><input type="checkbox" data-mine-total="${l.id}"${inTotal(l.id) ? ' checked' : ''} aria-label="${esc(l.name)} toplama kat"></td>
-      <td${l.sub ? ' class="sub"' : ''}>${esc(l.name)}</td><td class="small">${esc(l.what)}</td><td class="num">${coins(l.total)}</td>
+      <td${l.sub ? ' class="sub"' : ''}><button class="link go" type="button" data-mine-go="${l.id}" title="Detayını aç">${esc(l.name)}</button></td><td class="small">${esc(l.what)}</td><td class="num">${coins(l.total)}</td>
       <td class="num ${d != null && d < -0.5 ? 'neg' : ''}">${d == null || Math.abs(d) < 0.5 ? '—' : coins(d)}</td></tr>`;
     }).join('')}
     </tbody></table></div>
@@ -2404,6 +2404,22 @@ function renderMineTotal() {
     </div>
     ${missing ? '<p class="small warn">Bazı yolların fiyatı eksik, toplamda 0 sayıldı.</p>' : ''}
     <p class="muted small">Forge süreleri her malzeme için ayrı hesaplandı; hepsini aynı anda forgelarsan slotlar paylaşılacağı için daha uzun sürer.</p>`;
+}
+
+// A name in the total table opens that material's own view, at its card (Mito, 2026-12-26).
+async function openMineDetail(id) {
+  const base = id.replace(/^HELD_/, '');
+  const m = MINE.find((x) => x.id === base);
+  if (id !== 'FORGE') { // the forge box shows in every view
+    S.mineView = m ? m.view || m.id : base;
+    save();
+    document.querySelectorAll('[data-setting=mineView]').forEach((el) => { el.checked = el.value === S.mineView; });
+    await renderMine();
+  }
+  const card = m && $(`[data-mine-card="${m.id}"]`);
+  const to = id === 'FORGE' ? $('#mineForge') : id === 'GEM' ? $('#gemHeld')
+    : card ? (id !== base && card.querySelector('.held-crafted')) || card : $('#mineBody');
+  to.scrollIntoView({ block: 'start' });
 }
 
 function renderGemForge() {
@@ -4626,6 +4642,10 @@ function wire() {
     if (!key) return;
     if (!routeOpen.delete(key)) routeOpen.add(key);
     renderMine();
+  });
+  $('#mineTotal').addEventListener('click', (ev) => {
+    const id = ev.target.closest('[data-mine-go]')?.dataset.mineGo;
+    if (id) openMineDetail(id);
   });
   $('#gemForgeTable tbody').addEventListener('click', (ev) => {
     const tr = ev.target.closest('tr[data-id]');
