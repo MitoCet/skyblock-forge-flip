@@ -275,5 +275,8 @@ button.h-del { color: var(--bad); }
 /* Ways to sell one drop, opened under its row. */
 button.link { background: none; border: 0; padding: 2px 0; color: var(--text-secondary); text-decoration: underline; cursor: pointer; }
 button.link:hover { color: var(--text-primary); }
+/* Material names in the Mining total: open that material's view. */
+button.link.go { color: inherit; font: inherit; text-align: left; text-decoration-color: var(--text-muted); text-underline-offset: 3px; }
+button.link.go:hover { color: var(--accent); }
 .routes-row > td { background: var(--surface-2); padding: 8px 12px; }
 .routes + .routes { margin-top: 10px; }
