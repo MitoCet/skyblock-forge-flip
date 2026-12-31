@@ -62,6 +62,7 @@ function load() {
   catch { return { ...DEFAULTS }; }
 }
 function save() {
+  syncStamp(); // js/sync.js: remembers when each setting was changed
   try { localStorage.setItem('forgeflip', JSON.stringify(S)); } catch { /* private mode */ }
 }
 function effective() {
@@ -4269,7 +4270,7 @@ const VG_MOD_MS = 10 * 1000;
 function vgModStatus(live, old) {
   const at = S.vgMod?.xpAt;
   $('#vgMod').textContent = old ? 'Moddaki sürüm eski, pity gönderemiyor. Oyunda /kazanc update yaz.'
-    : at ? `Pity moddan geliyor${live ? '' : ' (oyun şu an kapalı)'}. Son değişiklik: ${new Date(at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}, ${fmtInt(S.vgMod.xp)} XP.`
+    : at ? `Pity moddan geliyor${live ? '' : noGameHere ? ' (bilgisayardan eşitlenir)' : ' (oyun şu an kapalı)'}. Son değişiklik: ${new Date(at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}, ${fmtInt(S.vgMod.xp)} XP.`
       : live ? 'Mod bağlı. Oyunda Frozen Corpses RNG Meter menüsünü bir kez aç, pity buraya kendiliğinden gelir.'
         : 'Oyun mod ile açıkken pity, seçili drop, milestone, crystal\'lar ve perkler buraya kendiliğinden gelir.';
 }
@@ -4283,7 +4284,7 @@ async function vgModBlocked() {
 let vgModBusy = false;
 async function pullMeterFromMod() {
   const open = $('#tab-vanguard').classList.contains('active');
-  if (vgModBusy || !(open || S.vgMod || S.keyPair)) return;
+  if (vgModBusy || noGameHere || !(open || modSeen() || S.keyPair)) return;
   vgModBusy = true;
   // No answer yet: the browser may be asking for permission right now, so say so while it waits.
   let slow = false;
@@ -4291,6 +4292,7 @@ async function pullMeterFromMod() {
   try {
     const { ok, text } = await modFetch('meter', 'MPC-METER 1');
     if (!ok) { vgModStatus(false, text === 'not found'); return; }
+    setModSeen();
     const m = Object.fromEntries(text.split('\n').slice(1).map((l) => l.split('=')));
     const last = S.vgMod || {};
     const newer = (k) => Number(m[k]) > (last[k] || 0);
@@ -4543,6 +4545,16 @@ function showTab(name, { render = true } = {}) {
   if (name === 'history') { renderHistory(); syncHistory(); }
 }
 
+/** Shows the settings in the controls bound to one. */
+function syncBound() {
+  document.querySelectorAll('[data-setting]').forEach((el) => {
+    const v = S[el.dataset.setting];
+    if (el.type === 'checkbox') el.checked = v;
+    else if (el.type === 'radio') el.checked = el.value === v;
+    else el.value = v;
+  });
+}
+
 function wire() {
   // "az işlem" tags: a tap (phones have no hover) or Enter shows the reason in a small box.
   // Capture phase, so tapping the tag doesn't also open the row it sits in.
@@ -4583,12 +4595,6 @@ function wire() {
   }
   // Controls bound to a setting; the same setting (e.g. buy mode) can appear on several tabs.
   const bound = document.querySelectorAll('[data-setting]');
-  const syncBound = () => bound.forEach((el) => {
-    const v = S[el.dataset.setting];
-    if (el.type === 'checkbox') el.checked = v;
-    else if (el.type === 'radio') el.checked = el.value === v;
-    else el.value = v;
-  });
   syncBound();
   bound.forEach((el) => el.addEventListener('change', () => {
     S[el.dataset.setting] = el.type === 'checkbox' ? el.checked : el.value;
@@ -4699,6 +4705,7 @@ function wire() {
   $('#apiKey').addEventListener('change', (ev) => { setApiKey(ev.target.value.trim()); syncKeyWithMod(true); });
   keyShareEvents();
   historyEvents();
+  syncEvents();
   $('#keyBanner').addEventListener('click', (ev) => {
     if (ev.target.dataset.go !== 'settings') return;
     ev.preventDefault();
@@ -4729,6 +4736,9 @@ function wire() {
 async function main() {
   // Keys saved before the date was tracked: start counting from now.
   if (S.apiKey && !S.apiKeySetAt) { S.apiKeySetAt = Date.now(); save(); }
+  // This browser has talked to the mod before that was remembered on its own.
+  if (S.vgMod && !syncRead().token) setModSeen();
+  syncTakeSnap();
   wire();
   showTab(tabFromHash(), { render: false });
   renderKeyBanner();
