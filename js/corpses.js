@@ -12,6 +12,11 @@ let mcData = (() => { try { return JSON.parse(localStorage.getItem(MC_STORE)); }
 let mcType = '', mcDays = '', mcShown = MC_PAGE, mcOldMod = false;
 let mcValues = null, mcValuesFor = null; // mod-values.json: what one item is worth, as the mod counts it
 
+function mcStore(data) {
+  mcData = data;
+  try { localStorage.setItem(MC_STORE, JSON.stringify(mcData)); } catch { /* full or private mode: shown until the page closes */ }
+}
+
 async function mcLoadValues() {
   const ts = latest?.ts ?? 0;
   if (mcValuesFor === ts) return;
@@ -26,8 +31,8 @@ async function pullCorpsesFromMod() {
   const old = !ok && text === 'not found';
   const fresh = ok && text.startsWith('ok\n');
   if (fresh) {
-    mcData = JSON.parse(text.slice(3));
-    try { localStorage.setItem(MC_STORE, JSON.stringify(mcData)); } catch { /* full or private mode: shown until the page closes */ }
+    mcStore({ ...JSON.parse(text.slice(3)), at: Date.now() });
+    syncSoon();
   }
   if (!fresh && old === mcOldMod) return;
   mcOldMod = old;

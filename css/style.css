@@ -194,6 +194,7 @@ dialog.pick { width: min(820px, calc(100vw - 32px)); }
 
 /* API key between the site and the mod */
 .key-share { display: flex; flex-wrap: wrap; gap: 8px; }
+.key-share[hidden] { display: none; }
 .key-share button { flex: 1 1 120px; }
 
 /* Vanguard corpse tab */

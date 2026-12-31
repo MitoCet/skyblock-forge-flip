@@ -14,6 +14,7 @@ Hypixel Skyblock'taki forge tariflerinin hangisinin en çok kâr getirdiğini g�
 - **Güncel fiyatları çek:** En kârlı, NPC vs Bazaar, Craft mı al mı, Craftla mı sat mı ve Dwarven Metal Mining sekmelerindeki buton, fiyatları o an doğrudan Hypixel'den alır (istersen AH'ı da). Bu fiyatlar hiçbir yere kaydedilmez ve grafiklere işlenmez; sayfayı yenileyince 15 dakikalık kayda dönülür.
 - **Detay:** Bir satıra tıklayınca malzeme dökümü, her malzemenin ve çıktının fiyat geçmişi grafiği, elle fiyat girme.
 - **Profil ve ayarlar:** Kullanıcı adınla forge slot sayını ve Quick Forge seviyeni çeker; istersen bunları elle girersin.
+- **Cihazlar arası eşitleme:** Ayarlar, Geçmiş ve corpse kayıtları bilgisayar, telefon ve tablette aynı olur. Veri private `skyblock-sync` repo'sunda durur; her cihaza, sadece o repo'ya erişen (Contents: Read and write) bir GitHub token'ı bir kez yapıştırılır. Aynı ayar iki cihazda değiştiyse sonra değişen kalır. Token ve Hypixel API anahtarı eşitlenmez, tarayıcıda kalır. Kod: `js/sync.js`.
 
 ## Hesap nasıl yapılıyor
 

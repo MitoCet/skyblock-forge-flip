@@ -20,7 +20,7 @@ const histView = { tag: null, fiesta: '', chosen: null, note: '', tagsOpen: fals
 let histMem = null; // the copy, when the browser's storage is full or blocked
 let histBusy = false;
 let histAgain = false;
-let histState = 'wait'; // wait | ok | closed | old | blocked | error
+let histState = noGameHere ? 'cloud' : 'wait'; // cloud (no game on this device, js/sync.js) | wait | ok | closed | old | blocked | error
 
 function histLoad() {
   if (histMem) return histMem;
@@ -56,6 +56,7 @@ function histChange(op) {
   histView.note = '';
   renderHistory();
   syncHistory();
+  syncSoon(); // js/sync.js: to the other devices
 }
 
 // ---------- what a session earned, with the paid corpse and key settings (as Breakdown.java) ----------
@@ -155,7 +156,9 @@ async function syncHistory() {
   if (histBusy) { histAgain = true; return; }
   const open = $('#tab-history').classList.contains('active');
   // Without the tab ever opened (nothing kept) the browser is not made to ask for permission.
-  if (!open && !histLoad().cur) return;
+  // A copy that came from another device (no 'on') is no reason either, and a phone has no game to ask.
+  if (noGameHere) return;
+  if (!open && !histLoad().on) return;
   histBusy = true;
   const h = histLoad();
   const on = h.on || '';
@@ -186,6 +189,7 @@ async function syncHistory() {
         histStoreOps(histOps().filter((o) => !sent.has(o.n)));
         more = histOps().some((o) => o.book === m.id);
       } else more = m.id !== on && histOps().some((o) => o.book === m.id);
+      if (m.sessions || m.took) syncSoon();
       if (m.skipped?.length) histView.note = [...new Set(m.skipped)].join(' ');
       histState = 'ok';
     }
@@ -223,6 +227,8 @@ function histStatus(v) {
   const at = v?.at ? ` Son güncelleme: ${histDate(v.at)}.` : '';
   const text = {
     ok: v && !v.open ? `<b>Bu oyun profili şu an açık değil.</b> Kopyasını görüyorsun, değişiklik yapabilirsin.${at}${wait}` : `<b class="pos">✓ Modla bağlı.</b> Burada ya da oyunda yaptığın değişiklik öbürüne kendiliğinden geçer.${v?.waiting ? ' Gönderiliyor…' : ''}`,
+    cloud: v ? `<b>Bilgisayardan eşitlenen geçmiş.</b> Süren session burada görünmez.${at}${v.waiting ? ` <b>${v.waiting} değişiklik</b> bilgisayarda site ve oyun birlikte açılınca moda geçecek, kaybolmaz.` : ''}`
+      : 'Geçmiş, bilgisayarından eşitlenince burada görünür: <b>Profil ve ayarlar</b> → <b>Cihazlar arası eşitleme</b>.',
     wait: '<span class="muted">Moda bağlanılıyor…</span>',
     closed: `<b>Oyun kapalı.</b>${v ? ' Tarayıcıdaki kopyayı görüyorsun, değişiklik yapabilirsin.' : ''}${at}${wait}`,
     old: `<b class="neg">Moddaki sürüm eski, geçmişi gönderemiyor.</b> Oyunda <b>/kazanc update</b> yaz.${at}${wait}`,

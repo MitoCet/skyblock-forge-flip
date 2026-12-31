@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Skyblock Forge Flip</title>
-  <link rel="stylesheet" href="css/style.css?v=20261227a">
+  <link rel="stylesheet" href="css/style.css?v=20261231a">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js" defer></script>
-  <script src="js/corpses.js?v=20261227a" defer></script>
-  <script src="js/history.js?v=20261227a" defer></script>
-  <script src="js/app.js?v=20261227a" defer></script>
+  <script src="js/sync.js?v=20261231a" defer></script>
+  <script src="js/corpses.js?v=20261231a" defer></script>
+  <script src="js/history.js?v=20261231a" defer></script>
+  <script src="js/app.js?v=20261231a" defer></script>
 </head>
 <body>
   <header class="top">
@@ -35,6 +36,7 @@
   </nav>
 
   <div id="keyBanner" class="key-banner" hidden></div>
+  <div id="syncBanner" class="key-banner expired" hidden></div>
 
   <main>
     <section id="tab-best" class="panel active">
@@ -613,6 +615,26 @@
           <label id="profileSelectWrap" hidden>Profil <select id="profileSelect"></select></label>
           <button id="fetchProfile" class="primary">Profili çek</button>
           <p id="profileStatus" class="small"></p>
+        </div>
+        <div class="card">
+          <h3>Cihazlar arası eşitleme</h3>
+          <p class="muted small">Ayarların, Geçmiş ve corpse kayıtların bilgisayar, telefon ve tablette aynı olur. Kendi private GitHub repo'nda (<b>skyblock-sync</b>) durur. Hypixel API anahtarı eşitlenmez, her cihaza ayrı girilir. Önce ayarlarının tam olduğu cihazı bağla.</p>
+          <form id="syncForm">
+            <div id="syncOff">
+              <label>GitHub token'ı <input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+              <button id="syncConnect" class="primary">Bağla</button>
+            </div>
+          </form>
+          <p id="syncStatus" class="small" role="status"></p>
+          <div id="syncChoice" class="key-share" hidden>
+            <button id="syncTheirs" type="button" class="primary">Eşitlenen ayarlar</button>
+            <button id="syncMine" type="button">Bu cihazdaki ayarlar</button>
+          </div>
+          <div id="syncOn" class="key-share" hidden>
+            <button id="syncNow" type="button">Şimdi eşitle</button>
+            <button id="syncStop" type="button" class="ghost">Bağlantıyı kes</button>
+          </div>
+          <p class="muted small">Token sadece bu tarayıcıda saklanır ve sadece api.github.com'a gönderilir.</p>
         </div>
         <div class="card">
           <h3>Forge ayarları</h3>
