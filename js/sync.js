@@ -48,6 +48,11 @@ function syncStamp() {
   if (changed) syncSoon();
 }
 
+/** Read anew from the profile: newest on every device, also what came out the same as this device had. save() follows. */
+function syncFresh(keys) {
+  for (const k of keys) syncSnap[k] = '';
+}
+
 // ---------- GitHub ----------
 class SyncError extends Error {
   constructor(status, text) { super(text); this.status = status; }
@@ -170,6 +175,7 @@ function syncRedraw() {
   syncBound();
   $('#scCalcQty').value = S.scCalcQty;
   if (latest) refreshAll(); else renderSettings();
+  if (!$('.sack-btn:disabled')) renderSackStatus(); // not over a pull that is running
   if ($('#tab-shaft').classList.contains('active')) renderShaft();
   renderHistory();
   requestAnimationFrame(() => scrollTo(0, y));
