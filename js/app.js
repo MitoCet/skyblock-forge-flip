@@ -3594,6 +3594,7 @@ async function fetchSacks() {
         S.forging.length ? `forgede ${S.forging.length} item` : null].filter(Boolean),
       fetchedAt: now,
     };
+    syncFresh(['mine', 'gemHold', 'refHold', 'forging', 'forgeAll', 'sackFetch']);
     save();
     renderSackStatus();
     renderMine();
