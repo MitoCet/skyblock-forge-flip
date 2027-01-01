@@ -468,10 +468,11 @@ function thinInfo(id) {
 // A current price far from it (a crash, a manipulated sell offer…) gets a
 // "düşük fiyat" / "yüksek fiyat" tag, so a profit built on it isn't trusted blindly.
 // `buy`: the price is paid for an input (buy mode decides the side), else it is a sale.
+const ODD_AH_PCT = 25; // one cheap or dear listing moves the lowest BIN, so small gaps mean nothing there
 function oddInfo(id, buy = false) {
   if (!norm || !(S.oddPct > 0) || S.overrides?.[id] != null) return null;
   const l = latest?.bazaar?.[id], m = market?.bz?.[id];
-  let cur, base, side, basis;
+  let cur, base, side, basis, limit = S.oddPct, listings = null;
   if (norm.bz?.[id] && (l || m)) {
     const ask = l?.ask ?? m?.[0], bid = l?.bid ?? m?.[1];
     const useAsk = buy ? S.buyMode === 'instant' : S.sellMode !== 'instant';
@@ -484,18 +485,21 @@ function oddInfo(id, buy = false) {
     base = norm.ah[id];
     side = 'AH lowest BIN';
     basis = norm.ahBasis?.[id];
+    limit = Math.max(limit, ODD_AH_PCT);
+    listings = latest?.ah?.[id]?.n ?? market?.ah?.[id]?.[1];
   }
   if (!(cur > 0) || !(base > 0)) return null;
   const pct = (cur / base - 1) * 100;
-  if (Math.abs(pct) < S.oddPct) return null;
+  if (Math.abs(pct) < limit) return null;
   const low = pct < 0;
   const tip = [
     `Şu anki ${side}: ${coins(cur)}`,
     `Normal fiyat: ${coins(base)}`,
+    ...(listings != null ? [`AH'de şu an ${listings} ilan var.`] : []),
     `Neye göre: ${norm.basis?.[basis] || `son ${norm.days || 30} gün`}${norm.bzTerms?.[id] && basis != null && basis < norm.basis.length - 1 ? ` (${norm.bzTerms[id]} dönem)` : ''}`,
     ...(norm.mayor ? [`Şu an: Mayor ${norm.mayor}${norm.minister ? `, minister ${norm.minister}` : ''}`
       + (norm.mayor === 'Cole' || norm.minister === 'Cole' ? " (Cole varken mining fiyatları genelde düşük olur)" : '')] : []),
-    `Fark: ${low ? '−' : '+'}%${Math.abs(pct).toFixed(0)} (sınır %${S.oddPct}, Profil ve ayarlar).`,
+    `Fark: ${low ? '−' : '+'}%${Math.abs(pct).toFixed(0)} (sınır %${limit}, Profil ve ayarlar).`,
     low ? (buy ? 'Almak için iyi an olabilir; ama fiyat yeni bir seviyeye inmiş de olabilir.' : 'Şimdi satmak normalden az getirir; kâr olduğundan düşük görünüyor olabilir.')
       : (buy ? 'Almak normalden pahalı; maliyet olduğundan yüksek görünüyor olabilir.' : 'Kâr bu yüksek fiyata dayanıyor olabilir; fiyat kısa sürede normale dönebilir.'),
   ].join('\n');
@@ -594,7 +598,7 @@ function renderBest() {
     const craft = crafted.length ? ` <span class="tag" title="Craftlamak daha ucuz: ${esc(crafted.join(', '))}. Ayrıntı için satıra tıkla.">craft</span>` : '';
     return `<tr data-id="${esc(e.id)}">
       <td><input type="checkbox" class="cmp" ${checked} aria-label="Karşılaştırmaya ekle"></td>
-      <td>${esc(e.name)}${e.r.count > 1 ? ` <span class="muted">×${e.r.count}</span>` : ''}${manual}${craft}${quick}${e.sale.market === 'bazaar' && !e.sale.npc ? thinTag(e.id) : ''}</td>
+      <td>${esc(e.name)}${e.r.count > 1 ? ` <span class="muted">×${e.r.count}</span>` : ''}${manual}${craft}${quick}${e.sale.npc ? '' : thinTag(e.id)}</td>
       <td><span class="tag">${market}</span></td>
       <td class="num">${coins(e.cost)}</td>
       <td class="num">${coins(e.sale.net)}</td>
@@ -798,7 +802,7 @@ async function renderCompare() {
     ${row('Forge süresi', (e) => e.time, duration, false)}
     ${row('Kâr / saat (1 slot)', (e) => e.perHour)}
     ${row(`Günlük kâr (${slots} slot)`, (e) => (e.perHour == null ? null : e.perHour * 24 * slots))}
-    <tr><th>Talep</th>${list.map((e) => `<td class="num">${demandText(e)}${e.sale.market === 'bazaar' && !e.sale.npc ? thinTag(e.id) : ''}</td>`).join('')}</tr>
+    <tr><th>Talep</th>${list.map((e) => `<td class="num">${demandText(e)}${e.sale.npc ? '' : thinTag(e.id)}</td>`).join('')}</tr>
   </tbody>`;
   $('#compareTable').onclick = (ev) => {
     const id = ev.target.dataset.rm;
@@ -1328,7 +1332,7 @@ async function renderCraft() {
     const pcls = e.profit == null ? '' : e.profit > 0 ? 'pos' : 'neg';
     const demand = e.sale.demand == null ? '—' : e.market === 'ah' ? `${e.sale.demand} ilan` : `${coins(e.sale.demand)}/hf`;
     return `<tr data-id="${esc(e.id)}">
-      <td>${esc(e.name)}${e.market === 'bazaar' ? thinTag(e.id) : ''}</td>
+      <td>${esc(e.name)}${thinTag(e.id)}</td>
       <td><span class="tag">${e.market === 'ah' ? 'AH' : 'Bazaar'}</span></td>
       <td class="num">${coins(e.buy)}</td>
       <td class="num">${coins(e.craft.unit)}</td>
@@ -1392,7 +1396,7 @@ function sellCraftDetail(e) {
     ${c.count > 1 ? `<p class="small muted">Bir craft ${c.count} adet verir; malzeme değeri adet başına bölündü.</p>` : ''}
     ${e.alts > 1 ? `<p class="small muted">Bu itemin ${e.alts} tarifi var; craftlamanın en kârlı olduğu gösteriliyor.</p>` : ''}
     <table><thead><tr><th>Malzeme (1 craft)</th><th class="num">Adet</th><th class="num">Birim (net)</th><th class="num">Toplam (net)</th><th>Nereye</th></tr></thead>
-    <tbody>${e.inputs.map((i) => `<tr><td>${esc(anyName(i.id))}${i.where === 'bazaar' ? thinTag(i.id, true) : ''}</td><td class="num">${i.count.toLocaleString('tr-TR')}</td>
+    <tbody>${e.inputs.map((i) => `<tr><td>${esc(anyName(i.id))}${i.where === 'bazaar' || i.where === 'ah' ? thinTag(i.id, true) : ''}</td><td class="num">${i.count.toLocaleString('tr-TR')}</td>
       <td class="num">${coins(i.unit)}</td><td class="num">${coins(i.total)}</td>
       <td>${i.unit == null ? '<span class="tag">fiyat yok</span>' : `<span class="tag">${WHERE_LABEL[i.where]}</span> <span class="muted small">${tax(i.where)}</span>`}</td></tr>`).join('')}
       <tr><td><b>Çıktı:</b> ${esc(e.name)}</td><td class="num">${c.count}</td><td class="num">${coins(e.out.net)}</td><td class="num">${coins(e.out.net == null ? null : e.out.net * c.count)}</td>
@@ -1635,7 +1639,7 @@ async function renderSellCraft() {
     const where = e.out.where === 'npc' ? 'NPC' : e.market === 'ah' ? 'AH' : e.market === 'bazaar' ? 'Bazaar' : '?';
     const demand = e.demand == null ? '—' : e.market === 'ah' ? `${e.demand} ilan` : `${coins(e.demand)}/hf`;
     return `<tr data-id="${esc(e.id)}">
-      <td>${esc(e.name)}${e.out.where === 'bazaar' ? thinTag(e.id) : ''}</td>
+      <td>${esc(e.name)}${e.out.where === 'bazaar' || e.out.where === 'ah' ? thinTag(e.id) : ''}</td>
       <td><span class="tag">${where}</span></td>
       <td class="num">${coins(e.directNet)}</td>
       <td class="num">${coins(e.craftNet)}</td>
@@ -2297,7 +2301,7 @@ function itemRoutes(id, n) {
   return { id, n, rows, best, chosen, asIs: asIs || null };
 }
 const routeOpen = new Set(); // comparisons opened by a click, for this page view
-const routeText = (r) => (r ? `${esc(r.label)} <span class="tag">${WHERE_LABEL[r.where] || '—'}</span>${r.where === 'bazaar' ? thinTag(r.product) : ''}` : '—');
+const routeText = (r) => (r ? `${esc(r.label)} <span class="tag">${WHERE_LABEL[r.where] || '—'}</span>${r.where === 'bazaar' || r.where === 'ah' ? thinTag(r.product) : ''}` : '—');
 const routeButton = (key, count) => (count > 1 ? `<br><button type="button" class="link small" data-routes="${key}" aria-expanded="${routeOpen.has(key)}">${routeOpen.has(key) ? '▾' : '▸'} ${count} yolu karşılaştır</button>` : '');
 // The comparison under a row: one line per way, the most profitable first.
 function routeTable(c, unitName = '1 adet') {
@@ -2489,7 +2493,7 @@ function renderGemForge() {
   tbody.innerHTML = list.map((e) => {
     const cls = e.profit == null ? '' : e.profit >= 0 ? 'pos' : 'neg';
     return `<tr data-id="${esc(e.id)}">
-      <td>${esc(e.name)}${e.sale.npc ? ' <span class="tag pos">NPC</span>' : e.sale.market === 'bazaar' ? thinTag(e.id) : ''}</td>
+      <td>${esc(e.name)}${e.sale.npc ? ' <span class="tag pos">NPC</span>' : thinTag(e.id)}</td>
       <td class="num">${coins(e.cost)}</td>
       <td class="num">${coins(e.sale.net)}</td>
       <td class="num ${cls}">${coins(e.profit)}</td>
