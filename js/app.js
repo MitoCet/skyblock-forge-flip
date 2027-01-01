@@ -1894,12 +1894,14 @@ function mineCalc(m) {
   const ratio = enchRatio(m);
   const whole = ench + Math.floor(raw / ratio);
   const rawLeft = raw - Math.floor(raw / ratio) * ratio;
-  const rawSale = marketSell(m.raw).net;
   // Raw that doesn't make a full Enchanted is kept on every route but "sell raw" (counted as 0).
+  // Selling raw: Enchanted can't be made back into raw, so what is held as Enchanted is sold as Enchanted (the mod's
+  // sell plan does the same).
+  const enchSale = Math.max(marketSell(m.ench).net ?? -Infinity, npcUnit(m.ench) ?? -Infinity);
   const rows = metalRoutes(m, whole).map((r) => {
-    const rs = r.npc ? npcUnit(m.raw) : rawSale;
-    if (r.product === m.raw) return { ...r, n: r.n + rawLeft, total: r.total == null || rs == null ? r.total : r.total + rs * rawLeft };
-    return r;
+    if (r.product !== m.raw) return r;
+    const total = r.unit == null || (ench && enchSale === -Infinity) ? null : r.unit * raw + (ench ? enchSale * ench : 0);
+    return { ...r, n: raw, also: ench, gross: total, total };
   });
   const best = rows.reduce((b, r) => (r.total != null && (r.n > 0 || r.product === m.ench) && (!b || r.total > b.total) ? r : b), null);
   // The selected route is the most profitable one by default (Mito, 2026-11-15: a saved click kept
@@ -2082,7 +2084,7 @@ function mineSection(m) {
     }).join('') : '';
     const ex = r.crafts != null ? '' : (r.extras || []).filter((e) => e.count > 0)
       .map((e) => `${e.count}× ${esc(anyName(e.id))} (${coins(e.unit)})`).join(', ');
-    const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${r.npc ? '' : thinTag(r.product)}`
+    const what = `${fmtAmt(r.n)}× ${esc(anyName(r.product))}${r.npc ? '' : thinTag(r.product)}${r.also ? ` + ${fmtAmt(r.also)}× ${esc(anyName(m.ench))}` : ''}`
       + (r.per ? ` <span class="muted small">(${r.per} Enchanted/adet)</span>` : '')
       + (r.npc ? `<br><span class="muted small">NPC ${coins(r.unit)}/adet, vergisiz</span>` : '')
       + (r.recipe ? `<br><span class="muted small">Tarif: ${esc(r.recipe)}</span>` : '')
@@ -2407,7 +2409,7 @@ function renderMineTotal() {
   const lines = MINE.flatMap((m) => {
     const c = mineCalc(m), h = craftedCalc(m);
     return [
-      c.has && { id: m.id, name: m.name, what: shortText(m, c) ?? (c.chosen ? `${c.chosen.label}${c.chosen.n ? `: ${fmtAmt(c.chosen.n)}× ${anyName(c.chosen.product)}` : ''}` : '—'),
+      c.has && { id: m.id, name: m.name, what: shortText(m, c) ?? (c.chosen ? `${c.chosen.label}${c.chosen.n ? `: ${fmtAmt(c.chosen.n)}× ${anyName(c.chosen.product)}${c.chosen.also ? ` + ${fmtAmt(c.chosen.also)}× ${anyName(m.ench)}` : ''}` : ''}` : '—'),
         total: c.chosen?.total ?? null, best: c.best?.total ?? null, time: c.chosen?.wallSec || 0 },
       // Held crafted forms: their own row, sold as they are.
       h.held.length && { id: `HELD_${m.id}`, name: `↳ ${m.name}: elindeki hazır`, sub: true, what: `Olduğu gibi sat: ${h.held.map((r) => `${fmtAmt(r.n)}× ${anyName(r.id)}`).join(', ')}`,
