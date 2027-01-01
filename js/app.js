@@ -335,6 +335,18 @@ const isFreeCrystal = (id) => /_CRYSTAL$/.test(id);
 // Gemstones: ROUGH_RUBY_GEM … PERFECT_RUBY_GEM. `tier` limits to one quality.
 const isGem = (id, tier = '(ROUGH|FLAWED|FINE|FLAWLESS|PERFECT)') => new RegExp(`^${tier}_[A-Z]+_GEM$`).test(id);
 
+// Coins for instantly buying `qty` by walking the sell orders ([price, amount]); past the last known one, its price.
+function walkAsks(asks, ask, qty) {
+  let left = qty, total = 0;
+  for (const [price, amount] of asks || []) {
+    const take = Math.min(left, amount);
+    total += take * price; left -= take;
+    if (left <= 0) break;
+  }
+  if (left > 0) total += left * (asks?.length ? asks[asks.length - 1][0] : ask);
+  return total;
+}
+
 // Price to buy `qty` of an input: a buy order just above the best one, or an
 // instant buy that walks the Bazaar sell orders.
 function buyCost(id, qty) {
@@ -346,13 +358,7 @@ function buyCost(id, qty) {
     return { total: unit * qty, unit, src: 'bazaar-order' };
   }
   if (b && b.ask) {
-    let left = qty, total = 0;
-    for (const [price, amount] of b.asks || []) {
-      const take = Math.min(left, amount);
-      total += take * price; left -= take;
-      if (left <= 0) break;
-    }
-    if (left > 0) total += left * (b.asks?.length ? b.asks[b.asks.length - 1][0] : b.ask);
+    const total = walkAsks(b.asks, b.ask, qty);
     return { total, unit: total / qty, src: 'bazaar' };
   }
   const a = latest.ah[id];
@@ -505,10 +511,40 @@ function thinTag(id, buy = false) {
   return (tip ? ` <span class="tag thin" tabindex="0" title="${esc(tip)}" data-tip="${esc(tip)}">⚠ az işlem</span>` : '') + oddTag(id, buy);
 }
 
+// Cheapest way to get `qty` of a forge input (Mito, 2027-01-01): bought, or crafted when that is cheaper or
+// it is not sold at all (Speckled Belt). Like "Alt tarifleri de hesaba kat" on the craft tab, but for the
+// real amount: whole crafts, and order depth where it is known. Needs loadExtra(); until then it is bought.
+function buyOrCraft(id, qty, stack = []) {
+  let buy = buyCost(id, qty);
+  if (buy.total == null && market) {
+    const { unit, src } = marketBuy(id);
+    const total = unit == null ? null : src === 'bazaar' ? walkAsks(latest.craftAsks?.[id], unit, qty) : unit * qty;
+    buy = { total, unit: total == null ? null : total / qty, src };
+  }
+  if (['coin', 'manual', 'free'].includes(buy.src) || stack.includes(id)) return buy;
+  let best = buy;
+  for (const c of craftsBy.get(id) || []) {
+    const times = Math.ceil(qty / c.count);
+    const inputs = [];
+    let total = 0;
+    for (const i of c.inputs) {
+      const count = i.count * times;
+      const got = buyOrCraft(i.id, count, [...stack, id]);
+      if (got.total == null) { total = null; break; }
+      total += got.total;
+      inputs.push({ id: i.id, count, ...got });
+    }
+    if (total != null && (best.total == null || total < best.total)) best = { total, unit: total / qty, src: 'craft', craft: inputs };
+  }
+  return best;
+}
+// The bought items a crafted input comes down to.
+const craftLeaves = (i) => (i.src === 'craft' ? i.craft.flatMap(craftLeaves) : [i]);
+
 function evaluate(r) {
   const { qfLevel } = effective();
   const time = r.duration * (1 - forgeCut(qfLevel) / 100);
-  const inputs = r.inputs.map((i) => ({ ...i, ...buyCost(i.id, i.count) }));
+  const inputs = r.inputs.map((i) => ({ ...i, ...buyOrCraft(i.id, i.count) }));
   const missing = inputs.some((i) => i.total == null);
   const cost = missing ? null : inputs.reduce((s, i) => s + i.total, 0);
   const sale = saleValue(r.id, r.count);
@@ -554,9 +590,11 @@ function renderBest() {
     const demand = demandText(e);
     const quick = e.time < QUICK_SECONDS ? ' <span class="tag" title="Çok kısa forge süresi: saatlik kâr ancak bu kadar alıcı bulursan gerçekleşir.">kısa</span>' : '';
     const manual = e.sale.src === 'manual' || e.inputs.some((i) => i.src === 'manual') ? ' <span class="tag">elle</span>' : '';
+    const crafted = e.inputs.filter((i) => i.src === 'craft').map((i) => nameOf(i.id));
+    const craft = crafted.length ? ` <span class="tag" title="Craftlamak daha ucuz: ${esc(crafted.join(', '))}. Ayrıntı için satıra tıkla.">craft</span>` : '';
     return `<tr data-id="${esc(e.id)}">
       <td><input type="checkbox" class="cmp" ${checked} aria-label="Karşılaştırmaya ekle"></td>
-      <td>${esc(e.name)}${e.r.count > 1 ? ` <span class="muted">×${e.r.count}</span>` : ''}${manual}${quick}${e.sale.market === 'bazaar' && !e.sale.npc ? thinTag(e.id) : ''}</td>
+      <td>${esc(e.name)}${e.r.count > 1 ? ` <span class="muted">×${e.r.count}</span>` : ''}${manual}${craft}${quick}${e.sale.market === 'bazaar' && !e.sale.npc ? thinTag(e.id) : ''}</td>
       <td><span class="tag">${market}</span></td>
       <td class="num">${coins(e.cost)}</td>
       <td class="num">${coins(e.sale.net)}</td>
@@ -580,16 +618,20 @@ function priceSeries(h, pick = (ask) => ask) {
 
 // Profit-per-item over time, from snapshots that every ingredient shares.
 async function profitSeries(r) {
-  const ids = [r.id, ...r.inputs.filter((i) => i.id !== COIN).map((i) => i.id)];
+  // An input that is crafted now is followed through what it is crafted from. Most of those have no price
+  // history of their own; they count at today's price.
+  const parts = evaluate(r).inputs.flatMap(craftLeaves);
+  const crafted = new Set(parts.filter((i) => !r.inputs.some((x) => x.id === i.id)).map((i) => i.id));
+  const ids = [...new Set([r.id, ...parts.filter((i) => i.id !== COIN).map((i) => i.id)])];
   const hs = await Promise.all(ids.map(priceHistory));
-  if (hs.some((h) => !h)) return [];
+  if (hs.some((h, k) => !h && !crafted.has(ids[k]))) return [];
   const maps = hs.map((h) => new Map(priceSeries(h, bzBuyUnit)));
   const out = [];
   for (const [ts, outPrice] of priceSeries(hs[0], bzSellUnit)) {
     let cost = 0, ok = true;
-    r.inputs.forEach((inp) => {
+    parts.forEach((inp) => {
       if (inp.id === COIN) { cost += inp.count; return; }
-      const p = S.overrides[inp.id] ?? maps[ids.indexOf(inp.id)].get(ts);
+      const p = S.overrides[inp.id] ?? maps[ids.indexOf(inp.id)].get(ts) ?? (crafted.has(inp.id) ? inp.unit : null);
       if (p == null) ok = false; else cost += p * inp.count;
     });
     if (!ok) continue;
@@ -680,9 +722,9 @@ async function openDetail(id) {
 
   const overrideCell = (id2) => `<input class="override" type="number" min="0" placeholder="elle" data-ov="${esc(id2)}" value="${S.overrides[id2] ?? ''}">`;
   $('#detailInputs').innerHTML = `<thead><tr><th>Malzeme</th><th class="num">Adet</th><th class="num">Birim fiyat</th><th class="num">Toplam</th><th>Kaynak</th><th>Elle fiyat</th></tr></thead><tbody>
-    ${e.inputs.map((i) => `<tr><td>${esc(nameOf(i.id))}</td><td class="num">${i.count.toLocaleString('tr-TR')}</td>
+    ${e.inputs.map((i) => `<tr><td>${esc(nameOf(i.id))}${i.src === 'craft' ? `<br><span class="muted small">${esc(craftText(i))}</span>` : ''}</td><td class="num">${i.count.toLocaleString('tr-TR')}</td>
       <td class="num">${coins(i.unit)}</td><td class="num">${coins(i.total)}</td>
-      <td><span class="tag">${{ coin: 'coin', bazaar: 'Bazaar anında alım', 'bazaar-order': 'Bazaar buy order', ah: 'AH lowest BIN', manual: 'elle', free: 'satılamaz, 0 sayıldı', missing: 'fiyat yok' }[i.src]}</span></td>
+      <td><span class="tag">${{ coin: 'coin', bazaar: 'Bazaar anında alım', 'bazaar-order': 'Bazaar buy order', ah: 'AH lowest BIN', manual: 'elle', free: 'satılamaz, 0 sayıldı', missing: 'fiyat yok', craft: 'craftlanır' }[i.src]}</span></td>
       <td>${i.id === COIN ? '' : overrideCell(i.id)}</td></tr>`).join('')}
     <tr><td><b>Çıktı:</b> ${esc(e.name)}</td><td class="num">${r.count}</td><td class="num">${coins(e.sale.unit)}</td><td class="num">${coins(e.sale.net)}</td>
       <td><span class="tag">${e.sale.src === 'manual' ? 'elle' : saleLabel(e)}</span></td><td>${overrideCell(r.id)}</td></tr>
@@ -697,6 +739,9 @@ async function openDetail(id) {
   V.detail = id; saveView();
   await drawDetail();
 }
+
+// "128 Emerald + 32 Diamond", with the sub-crafts opened up.
+const craftText = (i) => i.craft.map((c) => `${c.count.toLocaleString('tr-TR')} ${anyName(c.id)}${c.src === 'craft' ? ` (${craftText(c)})` : ''}`).join(' + ');
 
 const saleLabel = (e) => (e.sale.npc ? 'NPC satış (vergisiz)' : e.sale.market === 'ah' ? 'AH lowest BIN' : S.sellMode === 'instant' ? 'Bazaar anında satış' : 'Bazaar sell offer');
 
@@ -963,7 +1008,13 @@ async function fetchLive(withAh, status) {
   }
   const ts = Math.floor((res.lastUpdated || Date.now()) / 1000);
   market = { ...market, ts, bz, ah, live: true, liveAh: withAh || market.liveAh };
-  latest = { ...latest, ts, bazaar, ah: forgeAh };
+  // Same items as the collector (scripts/collect.mjs).
+  const craftAsks = {};
+  for (const id of Object.keys(latest.craftAsks || {})) {
+    const orders = res.products?.[id]?.buy_summary;
+    if (orders?.length) craftAsks[id] = orders.slice(0, 15).map((o) => [roundP(o.pricePerUnit), o.amount]);
+  }
+  latest = { ...latest, ts, bazaar, ah: forgeAh, craftAsks };
   if (withAh && petData) petData.prices = livePets;
   liveAt = new Date();
 }
@@ -4756,6 +4807,11 @@ async function main() {
   startAutoRefresh();
   // NPC prices come in a separate file: once loaded, the forge tables compare them too.
   loadNpc().then((n) => { if (n) refreshAll(); });
+  // The forge tab needs the craft recipes and all prices too, for inputs that are cheaper to craft.
+  loadExtra().then(() => {
+    refreshAll();
+    if ($('#detail').open && detailId) openDetail(detailId);
+  }).catch((err) => console.error(err));
   // Tables are filled now (some tabs load market data first): put the page back where it was.
   if (['npc', 'craft', 'sellcraft', 'mine', 'plan', 'vanguard'].includes(activeTab())) { try { await loadExtra(); } catch { /* tab shows it */ } }
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
