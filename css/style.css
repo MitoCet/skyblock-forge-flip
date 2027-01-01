@@ -272,6 +272,7 @@ button.h-del { color: var(--bad); }
   .h-list { max-height: 50vh; }
 }
 #histBookWrap[hidden] { display: none; }
+label.check[hidden] { display: none; }
 
 /* Ways to sell one drop, opened under its row. */
 button.link { background: none; border: 0; padding: 2px 0; color: var(--text-secondary); text-decoration: underline; cursor: pointer; }

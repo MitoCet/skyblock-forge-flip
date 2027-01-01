@@ -13,6 +13,7 @@ const HIST_KEY = 'forgeflip-history'; // { cur: shown, on: the game's last answe
 const HIST_OPS_KEY = 'forgeflip-history-ops'; // [{ n, book, at, type, … }], oldest first
 const HIST_BATCH = 100; // changes per request (the mod takes small bodies only)
 const HIST_PAID = ['TUNGSTEN', 'UMBER', 'VANGUARD'];
+const HIST_SWITCHES = ['keys', 'autoFix', 'food']; // the other settings are paid corpse types
 const HIST_KEYED = 'Corpse Loot (anahtarlı)';
 const HIST_UNITS = ['', 'Block', 'Enchanted', 'Enchanted Block', 'Rough', 'Flawed', 'Fine', 'Flawless'];
 
@@ -75,8 +76,10 @@ function histKeyCost(b, set) {
 }
 function histNet(s, set) {
   const hidden = Object.entries(s.bd.cats || {}).reduce((t, [cat, rows]) => t + (histCounts(cat, set) ? 0 : histRowsTotal(rows)), 0);
-  return s.coins - hidden - histKeyCost(s.bd, set);
+  return s.coins - hidden - histKeyCost(s.bd, set) - (set.food ? histFood(s.bd) : 0);
 }
+/** What the mining food and potions used cost (Mito, 2027-01-01; /kazanc yemek). Sessions from before the mod kept them have none. */
+const histFood = (b) => histRowsTotal(b.used);
 const histPerHour = (c, ms) => (ms < 60000 ? 0 : c / (ms / 3600000));
 
 /** Corpse Loot per corpse type: Lapis, the paid ones that count, then old loot without a type. */
@@ -140,7 +143,7 @@ function histNow() {
       v.tags = v.tags.filter((t) => t !== o.name);
       for (const x of all()) if (x.tag === o.name) x.tag = null;
     } else if (o.type === 'set') {
-      if (o.key === 'keys' || o.key === 'autoFix') v.set[o.key] = o.on;
+      if (HIST_SWITCHES.includes(o.key)) v.set[o.key] = o.on;
       else v.set.paid = o.on ? [...new Set([...v.set.paid, o.key])] : v.set.paid.filter((t) => t !== o.key);
     }
   }
@@ -261,6 +264,14 @@ function histEarned(s, set) {
   return shown.map(([t, c, rows]) => `<div class="h-line cat"><b>${esc(c)}</b>${histMoney(t)}</div>${rows}`).join('');
 }
 
+/** Food and potions used, each with its cost; gray while they are not taken off. */
+function histUsed(b, set) {
+  const used = Object.entries(b.used || {}).sort((x, y) => y[1].coins - x[1].coins);
+  if (!used.length) return '';
+  return `<div class="h-line cat${set.food ? '' : ' h-muted'}"><b>Yemek ve pot${set.food ? '' : ' (düşülmüyor)'}</b><span class="${set.food ? 'neg' : 'h-muted'}">-${coins(histFood(b))}</span></div>`
+    + used.map(([name, r]) => `<div class="h-line sub"><span>${fmtInt(r.counts?.[''] || 0)} ${esc(name)}</span><span>-${coins(r.coins)}</span></div>`).join('');
+}
+
 /** The sack check: its lines come ready from the mod (the same as in its menu); a family with hand-put items is a button. */
 function histCheck(s, v) {
   const c = s.check;
@@ -293,7 +304,7 @@ function histDetail(v) {
       <button type="button" class="ghost" data-h-check${canCheck ? '' : ' disabled'} title="Sadece oyun açıkken, süren ya da son biten session için.">Kontrol et</button>
       ${live ? '' : '<button type="button" class="ghost h-del" data-h-delete>Sil</button>'}
     </div>
-    <h3>Ne kazandım</h3>${histEarned(s, v.set)}
+    <h3>Ne kazandım</h3>${histEarned(s, v.set)}${histUsed(s.bd, v.set)}
     <h3>Sack kontrolü (API)</h3>${histCheck(s, v)}`;
 }
 
@@ -324,7 +335,9 @@ function renderHistory() {
   $('#histFiesta').value = histView.fiesta;
   for (const c of document.querySelectorAll('[data-h-set]')) {
     const k = c.dataset.hSet;
-    c.checked = k === 'keys' || k === 'autoFix' ? !!v.set[k] : v.set.paid.includes(k);
+    c.checked = HIST_SWITCHES.includes(k) ? !!v.set[k] : v.set.paid.includes(k);
+    // A mod from before this setting would not know it.
+    if (k === 'food') c.closest('label').hidden = v.set.food == null;
     if (k === 'keys') c.disabled = !v.set.paid.length;
   }
 
