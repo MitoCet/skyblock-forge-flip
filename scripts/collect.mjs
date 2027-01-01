@@ -60,6 +60,26 @@ for (const id of tracked) {
   };
 }
 
+// Sell orders of what forge inputs are crafted from (Umber for Enchanted Umber…): the site compares crafting
+// an input with buying it, and large amounts do not all cost the lowest price. No history for these.
+const craftAsks = {};
+const craftsFile = path.join(dataDir, 'crafts.json');
+if (fs.existsSync(craftsFile)) {
+  const craftsBy = new Map();
+  for (const c of JSON.parse(fs.readFileSync(craftsFile, 'utf8')).crafts) craftsBy.set(c.id, [...(craftsBy.get(c.id) || []), c]);
+  const todo = recipes.flatMap((r) => r.inputs.map((i) => i.id));
+  const seen = new Set(todo);
+  while (todo.length) {
+    for (const i of (craftsBy.get(todo.pop()) || []).flatMap((c) => c.inputs)) {
+      if (seen.has(i.id)) continue;
+      seen.add(i.id);
+      todo.push(i.id);
+      const orders = bz.products?.[i.id]?.buy_summary;
+      if (!bazaar[i.id] && orders?.length) craftAsks[i.id] = orders.slice(0, 15).map((o) => [round(o.pricePerUnit), o.amount]);
+    }
+  }
+}
+
 // Every Bazaar product: [instant buy, instant sell, buyWeek, sellWeek, sell offers, buy orders].
 const bzAll = {};
 for (const [id, p] of Object.entries(bz.products || {})) {
@@ -111,7 +131,7 @@ for (const page of pages) {
 for (const v of Object.values(ah)) v.lbin = round(v.lbin);
 for (const v of Object.values(ahAll)) v[0] = round(v[0]);
 
-fs.writeFileSync(path.join(dataDir, 'latest.json'), JSON.stringify({ ts, bazaar, ah }));
+fs.writeFileSync(path.join(dataDir, 'latest.json'), JSON.stringify({ ts, bazaar, ah, craftAsks }));
 fs.writeFileSync(path.join(dataDir, 'market.json'), JSON.stringify({ ts, bz: bzAll, ah: ahAll }));
 fs.writeFileSync(path.join(dataDir, 'pets.json'), JSON.stringify({ ts, pets }));
 
