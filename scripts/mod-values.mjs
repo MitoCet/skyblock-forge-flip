@@ -6,6 +6,7 @@
 // Usage: node scripts/mod-values.mjs <dataDir>
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 
 const dataDir = process.argv[2] || 'data';
 const read = (f) => JSON.parse(fs.readFileSync(path.join(dataDir, f), 'utf8'));
@@ -14,6 +15,11 @@ const { crafts } = read('crafts.json');
 const market = read('market.json');
 const npcData = fs.existsSync(path.join(dataDir, 'npc.json')) ? read('npc.json') : { npc: {}, names: {} };
 npcData.npc.DEAD_MANS_CHESTPLATE ??= 100000; // not in Hypixel's item list, price from the wiki (as in js/app.js)
+
+// The drop groups and other-island blocks, the same list the site uses (a plain browser script).
+const { DROP_GROUPS, SELL_VIA, BLOCKS, VIA_MIN_LISTINGS, DROP_NAMES, VIA_NAMES, VG_NAMES } = vm.runInNewContext(
+  `${fs.readFileSync(new URL('../js/drops.js', import.meta.url), 'utf8')}
+  ;({ DROP_GROUPS, SELL_VIA, BLOCKS, VIA_MIN_LISTINGS, DROP_NAMES, VIA_NAMES, VG_NAMES })`);
 
 const BZ_TAX = 1.25;
 const forgeRecipe = (id) => recipes.find((r) => r.id === id);
@@ -267,11 +273,14 @@ for (const t of gemTypes) {
 // sell.mats: { fam, raw: { id: raw units }, routes: [{ r, v, npc?, steps: [[id, pieces of the step before, made, forge?, buy]] }] }
 //   v = net coins for one of the last step's product (no steps: for one raw); buy = [[id, count, unit price]] per craft.
 //   r 'perfect' = Plates that go into a Perfect Plate; worked out with sell.perfect from both metals' Plates.
-const sell = { mats: [] };
+// Every v is after the default Bazaar tax (sell.tax); the mod puts the player's own tax from the site in its place,
+// but not on what goes to the NPC (npc) or the Auction House (ah).
+const sell = { tax: BZ_TAX, mats: [] };
+const ahFlag = (id) => (market.bz[id] ? {} : { ah: true });
 const cost = (r, skip) => r.inputs.filter((i) => i.id !== skip).map((i) => [i.id, i.count, marketBuy(i.id)]);
 const sellBoth = (r, id, steps) => [[marketSell(id), false], [npcSell(id), true]]
   .filter(([v]) => v != null && steps.every((s) => (s[4] || []).every((b) => b[2] != null)))
-  .map(([v, npc]) => ({ r, v: Math.round(v * 100) / 100, ...(npc ? { npc: true } : {}), steps }));
+  .map(([v, npc]) => ({ r, v: Math.round(v * 100) / 100, ...(npc ? { npc: true } : ahFlag(id)), steps }));
 for (const m of MINE) {
   if (m.simple) { sell.mats.push({ fam: m.id, raw: { [m.raw]: 1 }, routes: sellBoth('sell', m.raw, []) }); continue; }
   const ench = [m.ench, enchRatio(m), 1];
@@ -316,12 +325,64 @@ for (const o of ORES) {
 }
 sell.mats = sell.mats.filter((m) => m.routes.length);
 
+// The rest of the site's 'Seçtiklerimin toplamı' (Mito, 2027-01-01: the mod's sell screen counts the same things).
+const round2 = (v) => Math.round(v * 100) / 100;
+// Crafted forms already held are sold as they are (craftedCalc in js/app.js): family -> [{ id, v }].
+sell.held = {};
+for (const m of MINE) {
+  const list = [m.refined, m.plate, m.key, m.craftUp].filter(Boolean).map((id) => ({ id, v: marketSell(id) })).filter((x) => x.v != null);
+  if (list.length) sell.held[m.id] = list.map((x) => ({ id: x.id, v: round2(x.v), ...ahFlag(x.id) }));
+}
+// What is in the forge (isMineForge): id -> one finished job.
+sell.forge = {};
+for (const r of recipes) {
+  const ours = /^PERFECT_[A-Z]+_GEM$/.test(r.id) || ['PERFECT_PLATE', 'SKELETON_KEY'].includes(r.id) || MINE.some((m) => [m.refined, m.plate, m.key].includes(r.id));
+  const v = ours ? marketSell(r.id) : null;
+  if (v != null) sell.forge[r.id] = { v: round2(v * (r.count || 1)), ...ahFlag(r.id) };
+}
+// Ways to sell an item (itemRoutes): as it is, to the NPC, or through a product of SELL_VIA: k pieces make `out` of
+// product p for `cost` coins of other ingredients. off = hardly trades, so never chosen by itself.
+const THIN_VOLUME = 1000, THIN_ORDERS = 5; // site defaults (thinVolume, thinOrders)
+const thin = (id) => { const b = market.bz[id]; return !!b && ((b[2] ?? 0) < THIN_VOLUME || (b[4] != null && b[4] < THIN_ORDERS)); };
+function itemWays(id) {
+  const ways = [], m = marketSell(id), npc = npcSell(id);
+  if (m != null) ways.push({ v: round2(m), ...ahFlag(id) });
+  if (npc != null) ways.push({ v: npc, npc: true });
+  for (const p of SELL_VIA[id] || []) {
+    const pm = marketSell(p), pn = npcSell(p), toNpc = pn != null && (pm == null || pn > pm), v = toNpc ? pn : pm;
+    if (v == null) continue;
+    const forge = forgeRecipe(p);
+    let best = null;
+    for (const c of forge ? [forge] : craftsBy.get(p) || []) {
+      const k = c.inputs.reduce((t, i) => t + (i.id === id ? i.count : 0), 0);
+      const buy = c.inputs.filter((i) => i.id !== id).map((i) => [i.count, i.id === 'SKYBLOCK_COIN' ? 1 : marketBuy(i.id)]);
+      if (!k || buy.some(([, u]) => u == null)) continue;
+      const cost = buy.reduce((t, [n, u]) => t + n * u, 0), out = c.count || 1, per1 = (v * out - cost) / k;
+      if (!best || per1 > best.per1) best = { per1, way: { p, k, out, v: round2(v), cost: round2(cost) } };
+    }
+    if (!best) continue;
+    const off = toNpc ? false : market.bz[p] ? thin(p) : (market.ah[p]?.[1] ?? 0) < VIA_MIN_LISTINGS;
+    ways.push({ ...best.way, ...(toNpc ? { npc: true } : ahFlag(p)), ...(forge ? { forge: true } : {}), ...(off ? { off: true } : {}) });
+  }
+  return ways;
+}
+// keep = starts unticked on the site, so it is not in the total by itself.
+sell.groups = DROP_GROUPS.map((g) => ({ id: g.id, name: g.name,
+  items: g.items.map(([id, , tag]) => ({ id, ...(tag ? { keep: true } : {}), ways: itemWays(id) })).filter((i) => i.ways.length) }));
+// Blocks of the other islands: raw (units) -> ratio of them make one ench; ways = of ench (of raw without one), blockWays = of a held block.
+sell.blocks = BLOCKS.map((b) => ({ id: b.id, raw: { [b.raw]: 1, ...(b.also || {}) },
+  ...(b.ench ? { ench: b.ench, ratio: enchRatio(b) } : {}), ways: itemWays(b.ench || b.raw),
+  ...(b.block ? { block: b.block, blockWays: itemWays(b.block) } : {}) })).filter((b) => b.ways.length);
+
 // Everything else (corpse loot such as keys, enchanted books, dyes…): sold as it is.
 for (const id of new Set([...Object.keys(market.bz), ...Object.keys(market.ah)])) {
   if (!items[id]) put(id, bestSale(id)); // NPC when it pays more
 }
 
 const names = { ...recipeNames, ...npcData.names };
+// Names only the sell screen needs. Not in items: a name there would make the mod count the drop in a session.
+sell.names = Object.fromEntries(Object.entries({ ...VG_NAMES, ...DROP_NAMES, ...Object.fromEntries(Object.entries(VIA_NAMES).map(([id, n]) => [id, `${n} (Legendary)`])) })
+  .filter(([id]) => !names[id] && !id.endsWith('_CRYSTAL')));
 for (const [id, it] of Object.entries(items)) if (names[id]) it.name = names[id];
 
 fs.writeFileSync(path.join(dataDir, 'mod-values.json'), JSON.stringify({ ts: market.ts, items, gems, sell }));
