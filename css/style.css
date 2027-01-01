@@ -257,7 +257,7 @@ button.h-del { color: var(--bad); }
 .h-line.cat { margin-top: 6px; font-size: 14px; }
 .h-line.type { padding-left: 12px; }
 .h-line.sub { padding-left: 24px; color: var(--text-secondary); }
-.h-line.sub.neg { color: var(--bad); }
+.h-line.neg, .h-line.sub.neg { color: var(--bad); }
 .h-text { color: var(--text-primary); }
 .h-muted { color: var(--text-muted); }
 .h-good { color: var(--good); }

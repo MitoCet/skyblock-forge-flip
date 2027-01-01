@@ -264,12 +264,11 @@ function histEarned(s, set) {
   return shown.map(([t, c, rows]) => `<div class="h-line cat"><b>${esc(c)}</b>${histMoney(t)}</div>${rows}`).join('');
 }
 
-/** Food and potions used, each with its cost; gray while they are not taken off. */
+/** The food and potions taken off, one red line like the keys; none while they are not taken off (Mito, 2027-01-01). */
 function histUsed(b, set) {
   const used = Object.entries(b.used || {}).sort((x, y) => y[1].coins - x[1].coins);
-  if (!used.length) return '';
-  return `<div class="h-line cat${set.food ? '' : ' h-muted'}"><b>Yemek ve pot${set.food ? '' : ' (düşülmüyor)'}</b><span class="${set.food ? 'neg' : 'h-muted'}">-${coins(histFood(b))}</span></div>`
-    + used.map(([name, r]) => `<div class="h-line sub"><span>${fmtInt(r.counts?.[''] || 0)} ${esc(name)}</span><span>-${coins(r.coins)}</span></div>`).join('');
+  if (!set.food || !used.length) return '';
+  return `<div class="h-line neg"><span>Yemek ve pot: ${esc(used.map(([name, r]) => `${fmtInt(r.counts?.[''] || 0)} ${name}`).join(', '))}</span><span>-${coins(histFood(b))}</span></div>`;
 }
 
 /** The sack check: its lines come ready from the mod (the same as in its menu); a family with hand-put items is a button. */
