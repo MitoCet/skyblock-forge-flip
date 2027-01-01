@@ -260,6 +260,62 @@ for (const t of gemTypes) {
   if (Object.keys(g).length) gems[t] = g;
 }
 
+// ---------- the mod's sell plan (/kazanc satis, Mito 2027-01-01) ----------
+// What to do with what is in the sacks, by the same routes as above and as the site's cards: each material's ways
+// to the sale, as steps from its raw form up. The mod picks the best one for the amount held, since a way that needs
+// more than is held makes nothing (like metalRoutes with its floor()).
+// sell.mats: { fam, raw: { id: raw units }, routes: [{ r, v, npc?, steps: [[id, pieces of the step before, made, forge?, buy]] }] }
+//   v = net coins for one of the last step's product (no steps: for one raw); buy = [[id, count, unit price]] per craft.
+//   r 'perfect' = Plates that go into a Perfect Plate; worked out with sell.perfect from both metals' Plates.
+const sell = { mats: [] };
+const cost = (r, skip) => r.inputs.filter((i) => i.id !== skip).map((i) => [i.id, i.count, marketBuy(i.id)]);
+const sellBoth = (r, id, steps) => [[marketSell(id), false], [npcSell(id), true]]
+  .filter(([v]) => v != null && steps.every((s) => (s[4] || []).every((b) => b[2] != null)))
+  .map(([v, npc]) => ({ r, v: Math.round(v * 100) / 100, ...(npc ? { npc: true } : {}), steps }));
+for (const m of MINE) {
+  if (m.simple) { sell.mats.push({ fam: m.id, raw: { [m.raw]: 1 }, routes: sellBoth('sell', m.raw, []) }); continue; }
+  const ench = [m.ench, enchRatio(m), 1];
+  const routes = [];
+  if (!m.noSell) routes.push(...sellBoth('raw', m.raw, []), ...sellBoth('ench', m.ench, [ench]));
+  const forge = (id, from) => {
+    const r = forgeRecipe(id), per = r?.inputs.find((i) => i.id === from)?.count;
+    return per ? [id, per, r.count || 1, true, cost(r, from)] : null;
+  };
+  const key = m.key && forge(m.key, m.ench);
+  if (key) routes.push(...sellBoth('key', m.key, [ench, key]));
+  const up = m.craftUp && craftsBy.get(m.craftUp)?.find((x) => x.inputs.length === 1 && x.inputs[0].id === m.ench);
+  if (up) routes.push(...sellBoth('craft', m.craftUp, [ench, [m.craftUp, up.inputs[0].count, up.count]]));
+  const ref = m.refined && forge(m.refined, m.ench);
+  if (ref) routes.push(...sellBoth('refined', m.refined, [ench, ref]));
+  const plate = ref && m.plate && forge(m.plate, m.refined);
+  if (plate) routes.push(...sellBoth('plate', m.plate, [ench, ref, plate]), ...sellBoth('perfect', m.plate, [ench, ref, plate]).filter((x) => !x.npc));
+  // Glacite: always the Amalgamation when it has a price (preferRefined above).
+  const only = m.preferRefined && routes.some((x) => x.r === 'refined') ? routes.filter((x) => x.r === 'refined') : routes;
+  sell.mats.push({ fam: m.id, raw: { [m.raw]: 1 }, routes: only });
+}
+{
+  const r = forgeRecipe('PERFECT_PLATE'), plates = MINE.filter((m) => m.plate && r?.inputs.some((i) => i.id === m.plate));
+  const v = marketSell('PERFECT_PLATE');
+  const buy = r?.inputs.filter((i) => !plates.some((m) => m.plate === i.id)).map((i) => [i.id, i.count, marketBuy(i.id)]) || [];
+  if (plates.length === 2 && v != null && buy.every((b) => b[2] != null)) {
+    sell.perfect = { id: 'PERFECT_PLATE', v: v * (r.count || 1), buy, plates: Object.fromEntries(plates.map((m) => [m.id, [m.plate, marketBuy(m.plate)]])) };
+  }
+}
+for (const o of ORES) {
+  const ench = [o.ench, craftRatio(o.ench, o.raw), 1];
+  const steps = o.eblock ? [ench, [o.eblock, craftRatio(o.eblock, o.ench), 1]] : [ench];
+  sell.mats.push({ fam: `ORE_${o.id}`, raw: { [o.raw]: 1, ...(o.block ? { [o.block[0]]: o.block[1] } : {}) }, routes: sellBoth(o.eblock ? 'eblock' : 'ench', steps.at(-1)[0], steps) });
+}
+{
+  const ench = ['ENCHANTED_COAL', craftRatio('ENCHANTED_COAL', 'COAL'), 1];
+  sell.mats.push({ fam: 'ORE_COAL', raw: { COAL: 1, COAL_BLOCK: 9 }, routes: [
+    ...sellBoth('ench', 'ENCHANTED_COAL', [ench]),
+    ...sellBoth('sulphuric', 'SULPHURIC_COAL', [ench, ['SULPHURIC_COAL', 12, 4, false, [['ENCHANTED_SULPHUR', 1, marketBuy('ENCHANTED_SULPHUR')]]]]),
+    ...sellBoth('lava', 'ENCHANTED_LAVA_BUCKET', [ench, ['ENCHANTED_LAVA_BUCKET', 320, 1, false, [['ENCHANTED_IRON', 3, marketBuy('ENCHANTED_IRON')]]]]),
+  ] });
+}
+sell.mats = sell.mats.filter((m) => m.routes.length);
+
 // Everything else (corpse loot such as keys, enchanted books, dyes…): sold as it is.
 for (const id of new Set([...Object.keys(market.bz), ...Object.keys(market.ah)])) {
   if (!items[id]) put(id, bestSale(id)); // NPC when it pays more
@@ -268,5 +324,5 @@ for (const id of new Set([...Object.keys(market.bz), ...Object.keys(market.ah)])
 const names = { ...recipeNames, ...npcData.names };
 for (const [id, it] of Object.entries(items)) if (names[id]) it.name = names[id];
 
-fs.writeFileSync(path.join(dataDir, 'mod-values.json'), JSON.stringify({ ts: market.ts, items, gems }));
+fs.writeFileSync(path.join(dataDir, 'mod-values.json'), JSON.stringify({ ts: market.ts, items, gems, sell }));
 console.log(`mod-values.json: ${Object.keys(items).length} items`);
